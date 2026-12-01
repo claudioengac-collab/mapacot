@@ -1614,6 +1614,9 @@ var _useState27 = useState(init),
   }) : itens;
   var itensVisiveis = filteredItens.filter(function(i) { return !ocultos.has(i.id); });
   var fornecedoresVisiveis = fornecedores.filter(function(f) { return !fornOcultos.has(f.id); });
+  // NOVO (v26): cópia só para os IMPRESSOS (PDF, Análise, Dashboard) com o número da coluna na lista completa (numForn).
+  // A lista original (fornecedoresVisiveis) continua igual para todo o resto da tela.
+  var fornecedoresVisiveisNum = fornecedoresVisiveis.map(function(f) { return Object.assign({}, f, { numForn: fornecedores.indexOf(f) + 1 }); });
   var itensAtivos = itensVisiveis.filter(function(i) { return !i.excluido; });
   // FIX (implementação alinhada com layout aprovado pelo Claudio): mapas da MESMA obra que o
   // mapa aberto agora, disponíveis para trazer itens ao pedido em andamento — nunca de outra
@@ -1771,6 +1774,10 @@ var _useState27 = useState(init),
   var chunks = [];
   for (var i = 0; i < fornecedores.length; i += CHUNK_SIZE) chunks.push(fornecedores.slice(i, i + CHUNK_SIZE));
   if (chunks.length === 0) chunks.push([]);
+  // NOVO (v26 — pedido do Claudio, 01/12/2026: numerar os fornecedores como os itens): o número do fornecedor é a
+  // POSIÇÃO dele na lista COMPLETA do mapa + 1. Nada é gravado (é calculado na hora), então mapas antigos, duplicados
+  // e backups já saem numerados. Ocultar (👁 ou "Ocultar Colunas") NÃO renumera; excluir renumera, como nos itens.
+  var fornNumDe = function (id) { for (var q = 0; q < fornecedores.length; q++) if (fornecedores[q].id === id) return q + 1; return null; };
   var RODAPE_ROWS = [{
     key: "desconto",
     label: "DESCONTO",
@@ -2107,6 +2114,7 @@ var _useState27 = useState(init),
         borderRight: "2px solid rgba(0,0,0,0.08)"
       })
     }, "FORNECEDOR SELECIONADO"), visibleChunk.map(function (f) {
+      var numIcons = React.createElement("span", { style: { marginRight: "auto", background: "rgba(255,255,255,.2)", borderRadius: 3, padding: "3px 6px", font: "800 10px/1 system-ui,sans-serif", letterSpacing: ".6px", whiteSpace: "nowrap" } }, "FORN. " + fornNumDe(f.id));
       return /*#__PURE__*/React.createElement("th", {
         key: f.id,
         style: _objectSpread(_objectSpread({}, thC), {}, {
@@ -2115,13 +2123,7 @@ var _useState27 = useState(init),
           opacity: fornOcultos.has(f.id) ? 0.45 : 1
         })
       }, /*#__PURE__*/React.createElement("div", {
-        style: {
-          display: "flex",
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 6
-        }
+        style: { display: "flex", flexDirection: "column", alignItems: "stretch", gap: 4 }
       },
       // FIX (pedido do Claudio — ícones "flutuando" sozinhos, sem o nome, por um instante ao
       // rolar a tela): antes o nome ficava em cima e os ícones embaixo, empilhados na mesma
@@ -2203,16 +2205,16 @@ var _useState27 = useState(init),
         onClick: function(){ setFornEditandoNome(function(prev){ var novo = new Set(prev); novo.add(f.id); return novo; }); },
         title: (f.nome ? (f.nome + " — ") : "") + "Clique para editar o nome",
         style: {
-          maxWidth: 92, boxSizing: "border-box", textAlign: "center", cursor: "pointer",
+          maxWidth: "none", boxSizing: "border-box", textAlign: "center", cursor: "pointer", wordBreak: "break-word",
           border: "1px solid rgba(255,255,255,0.3)", borderRadius: 3,
           background: "rgba(255,255,255,0.15)", padding: "3px 6px",
           fontSize: 11, fontWeight: 700, color: "#fff",
-          whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", lineHeight: 1.25
+          whiteSpace: "normal", overflow: "visible", textOverflow: "clip", lineHeight: 1.25
         }
       }, f.nome || "NOME DO FORNECEDOR"),
       /*#__PURE__*/React.createElement("div", {
         style: { display: "flex", gap: 8, alignItems: "center", justifyContent: "center", position: "relative", zIndex: 60, flexShrink: 0 }
-      }, /*#__PURE__*/React.createElement("button", {
+      }, numIcons, /*#__PURE__*/React.createElement("button", {
         onClick: function onClick() {
           if (window.confirm("EXCLUIR FORNECEDOR \"" + f.nome + "\"?")) removeForn(f.id);
         },
@@ -2536,7 +2538,7 @@ var _useState27 = useState(init),
           lineHeight: 1.3,
           verticalAlign: "top"
         })
-      }, resumo.forn || "")), visibleChunk.map(function (f) {
+      }, (resumo.minFornId && fornNumDe(resumo.minFornId)) ? [React.createElement("div", { key: "n", style: { display: "inline-block", background: "#1b3a7a", color: "#fff", borderRadius: 3, padding: "2px 7px", font: "800 10px/1.2 system-ui,sans-serif", letterSpacing: ".6px", marginBottom: 3 } }, "FORN. " + fornNumDe(resumo.minFornId)), React.createElement("div", { key: "t" }, resumo.forn)] : (resumo.forn || ""))), visibleChunk.map(function (f) {
         var _precos$key;
         var key = "".concat(item.id, "_").concat(f.id);
         var unit = parseMoney(precos[key]);
@@ -3217,16 +3219,9 @@ var _useState27 = useState(init),
         width: 16,
         height: 16
       }
-    }), /*#__PURE__*/React.createElement("span", {
-      style: {
-        fontSize: 12,
-        color: "#333",
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap",
-        maxWidth: 180
-      }
-    }, f.nome || "FORNECEDOR"));
+    }), /*#__PURE__*/React.createElement("span", { style: { display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0 } }, /*#__PURE__*/React.createElement("span", { style: { background: "#1b3a7a", color: "#fff", borderRadius: 3, padding: "2px 6px", font: "800 10px/1.2 system-ui,sans-serif", letterSpacing: ".6px", whiteSpace: "nowrap", flexShrink: 0 } }, "FORN. " + fornNumDe(f.id)), /*#__PURE__*/React.createElement("span", {
+      style: { fontSize: 12, color: "#333", whiteSpace: "normal", wordBreak: "break-word", lineHeight: 1.25 }
+    }, f.nome || "FORNECEDOR")));
   }))
   ),
   /*#__PURE__*/React.createElement("span", {
@@ -3241,7 +3236,7 @@ var _useState27 = useState(init),
   /*#__PURE__*/React.createElement("button", {
     onClick: function onClick() {
       logEventoDiag("PDF gerado: mapa " + (mapa.numero != null ? mapa.numero : "?") + (showDashboard ? " + Dashboard" : "") + (inclAnalise ? " + An\u00e1lise" : ""));
-      var mapaVis = Object.assign({}, mapa, { itens: itensAtivos, fornecedores: fornecedoresVisiveis, orcOculto: orcOculto });
+      var mapaVis = Object.assign({}, mapa, { itens: itensAtivos, fornecedores: fornecedoresVisiveisNum, orcOculto: orcOculto });
       if (mapaAtendTela) mapaVis._atend = mapaAtendTela; // PDF sai como a tela (atendimento + visão escolhida); só em memória
       var htmlMapa = buildMapaHTML(mapaVis, clock, orcamentos, associacoes);
       var extraParts = '';
@@ -3306,12 +3301,12 @@ var _useState27 = useState(init),
   }), showDashboard && /*#__PURE__*/React.createElement("div", {
     key: "dashboard-screen",
     style: { marginTop: 20 },
-    dangerouslySetInnerHTML: { __html: buildDashboardHTML(Object.assign({}, mapa, { itens: itensAtivos, fornecedores: fornecedoresVisiveis }), clock, orcamentos, associacoes) }
+    dangerouslySetInnerHTML: { __html: buildDashboardHTML(Object.assign({}, mapa, { itens: itensAtivos, fornecedores: fornecedoresVisiveisNum }), clock, orcamentos, associacoes) }
   }),
   inclAnalise && /*#__PURE__*/React.createElement("div", {
     key: "analise-screen",
     style: { marginTop: 20 },
-    dangerouslySetInnerHTML: { __html: buildAnaliseHTML(Object.assign({}, mapa, { itens: itensAtivos, fornecedores: fornecedoresVisiveis }), clock, orcamentos, associacoes) }
+    dangerouslySetInnerHTML: { __html: buildAnaliseHTML(Object.assign({}, mapa, { itens: itensAtivos, fornecedores: fornecedoresVisiveisNum }), clock, orcamentos, associacoes) }
   }))),
   // Modal de associação de orçamento
   itemAssociando && /*#__PURE__*/React.createElement(Modal, { open: true, onClose: function(){ setItemAssociando(null); }, maxWidth: 600 },

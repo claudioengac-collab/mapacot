@@ -1651,6 +1651,17 @@ var getTheme = function getTheme(id) {
 };
 
 // ─── ANÁLISE DE PREÇOS ────────────────────────────────────────────────────────
+// NOVO (v26 — numerar fornecedores, pedido do Claudio 01/12/2026). Número do fornecedor nos impressos:
+//   • vem em f.numForn quando a tela do mapa entrega a lista já numerada (posição na lista COMPLETA; ocultos deixam "buraco");
+//   • senão, é a posição do fornecedor na lista recebida (+1) — vale para PDF do card e Relatório por Obra, que recebem a lista completa;
+//   • se não der para saber, devolve null e o impresso sai como era antes (sem etiqueta).
+var _fnNumPdf = function (f, fns) { if (f && f.numForn != null) return f.numForn; var i = (fns || []).indexOf(f); return i >= 0 ? i + 1 : null; };
+var _fnPillPdf = function (n, mode) {
+  if (n == null) return '';
+  if (mode === 'hm') return '<span style="display:inline-block;background:#1b3a7a;color:#fff;border-radius:3px;padding:0 4px;font:bold 7px/1.3 Arial,sans-serif;letter-spacing:.4px;white-space:nowrap;margin-right:4px;vertical-align:middle;">FORN. ' + n + '</span>';
+  var bg = mode === 'dark' ? 'rgba(255,255,255,.28)' : '#1b3a7a';
+  return '<span style="display:inline-block;background:' + bg + ';color:#fff;border-radius:3px;padding:1px 5px;font:bold 8px/1.3 Arial,sans-serif;letter-spacing:.5px;white-space:nowrap;margin-right:4px;vertical-align:middle;">FORN. ' + n + '</span>';
+};
 var buildAnaliseHTML = function buildAnaliseHTML(mapa, now, orcamentos, associacoes) {
   // FIX: esc() local para evitar XSS/quebra de layout com nomes/descrições contendo < > & "
   function esc(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
@@ -1687,7 +1698,7 @@ var buildAnaliseHTML = function buildAnaliseHTML(mapa, now, orcamentos, associac
     var rkgs = [];
     fns.forEach(function(f){
       var v = parseMoney(precos[item.id+'_'+f.id]);
-      if (v !== null && v > 0) rkgs.push({ forn:esc((f.nome||'—').toUpperCase()), preco:v });
+      if (v !== null && v > 0) rkgs.push({ forn:esc((f.nome||'—').toUpperCase()), preco:v, num:_fnNumPdf(f,fns) });
     });
     rkgs.sort(function(a,b){ return a.preco-b.preco; });
     // Contadores
@@ -1710,7 +1721,7 @@ var buildAnaliseHTML = function buildAnaliseHTML(mapa, now, orcamentos, associac
         ? '<span class="albg al-eco">\u2713 ECONOMIA</span>'
         : '<span class="albg al-prej">\u2717 ACIMA DO OR\u00c7ADO</span>';
     } else {
-      badge = '<span class="albg al-men">\u2605 MENOR: '+rkgs[0].forn+'</span>';
+      badge = '<span class="albg al-men">\u2605 MENOR: '+_fnPillPdf(rkgs[0].num,'dark')+rkgs[0].forn+'</span>';
     }
     // Linhas
     var rows = '';
@@ -1750,7 +1761,7 @@ var buildAnaliseHTML = function buildAnaliseHTML(mapa, now, orcamentos, associac
         }
         var alt = i%2===0?' alalt':'';
         rows += '<div class="alr'+alt+'">'
-          +'<div class="all"><div class="alt">'+(i+1)+'\u00ba RANKING</div><div class="alf">'+rk.forn+'</div></div>'
+          +'<div class="all"><div class="alt">'+(i+1)+'\u00ba RANKING <span style="margin-left:5px;">'+_fnPillPdf(rk.num)+'</span></div><div class="alf">'+rk.forn+'</div></div>'
           +'<div class="albo"><div class="albi '+barCls+'" style="width:'+bw+'%;">'+fmtR(rk.preco)+'</div></div>'
           +'<div class="alv al-rx-v">'+fmtR(rk.preco)+'</div>'
           +'<div class="ald">'+dlts+'</div>'
@@ -2511,7 +2522,7 @@ var buildMapaHTML = function buildMapaHTML(mapa) {
         var isPdfRank3 = !isMin && !isPdfRank2 && _pdfRank3 !== null && unit !== null && unit > 0 && unit === _pdfRank3;
         return "<td style=\"border:1px solid #ccc;padding:4px 6px;text-align:right;background:".concat(isMin ? bestColor : isPdfRank2 ? "#ffe4b0" : isPdfRank3 ? "#ffcece" : bg, ";font-weight:").concat(isMin ? "bold" : isPdfRank2 ? "bold" : isPdfRank3 ? "bold" : "normal", ";color:").concat(isMin ? "#1a5a1a" : isPdfRank2 ? "#a05000" : isPdfRank3 ? "#a01010" : "#222", ";\">").concat(unit !== null ? fmtMoney(unit) : "").concat(detalhes[key] ? "<div style=\"font-size:8px;color:#4a6888;border-top:1px dotted #c0cce0;margin-top:2px;padding-top:2px;text-align:left;word-break:break-word;\">\u21b3 " + detalhes[key] + "</div>" : "", "</td>");
       }).join("");
-      var resumoCells = isFirst ? "<td style=\"border:1px solid #ccc;padding:4px 6px;text-align:right;background:#eef2ff;\">".concat(r.vlUnit !== null ? fmtMoney(r.vlUnit) : "").concat(r.minFornId && detalhes[item.id + "_" + r.minFornId] ? "<div style=\"font-size:8px;color:#4a6888;border-top:1px dotted #c0cce0;margin-top:2px;padding-top:2px;text-align:left;word-break:break-word;\">\u21b3 " + detalhes[item.id + "_" + r.minFornId] + "</div>" : "", "</td><td style=\"border:1px solid #ccc;padding:4px 6px;text-align:right;font-weight:bold;background:#eef2ff;\">").concat(r.vlTotal !== null ? fmtMoney(r.vlTotal) : "", _atendCapPdf(item, r), "</td><td style=\"border:1px solid #ccc;padding:4px 6px;font-size:9px;background:#eef2ff;\">").concat(r.forn || "", "</td>") : "";
+      var resumoCells = isFirst ? "<td style=\"border:1px solid #ccc;padding:4px 6px;text-align:right;background:#eef2ff;\">".concat(r.vlUnit !== null ? fmtMoney(r.vlUnit) : "").concat(r.minFornId && detalhes[item.id + "_" + r.minFornId] ? "<div style=\"font-size:8px;color:#4a6888;border-top:1px dotted #c0cce0;margin-top:2px;padding-top:2px;text-align:left;word-break:break-word;\">\u21b3 " + detalhes[item.id + "_" + r.minFornId] + "</div>" : "", "</td><td style=\"border:1px solid #ccc;padding:4px 6px;text-align:right;font-weight:bold;background:#eef2ff;\">").concat(r.vlTotal !== null ? fmtMoney(r.vlTotal) : "", _atendCapPdf(item, r), "</td><td style=\"border:1px solid #ccc;padding:4px 6px;font-size:9px;background:#eef2ff;\">").concat((function(){ if (!r.minFornId) return ""; var _ff = fns.filter(function(x){ return x.id === r.minFornId; })[0]; var _nn = _fnNumPdf(_ff, fns); return _nn != null ? "<div style=\"margin-bottom:2px;\">" + _fnPillPdf(_nn) + "</div>" : ""; })()).concat(r.forn || "", "</td>") : "";
       return "<tr style=\"background:".concat(bg, ";\"><td style=\"border:1px solid #ccc;padding:4px 6px;text-align:center;color:#666;\">").concat(item.num, "</td><td style=\"border:1px solid #ccc;padding:4px 6px;text-align:center;\">").concat(item.qt || "", _atendQtPdf(item), "</td><td style=\"border:1px solid #ccc;padding:4px 6px;text-align:center;\">").concat(item.unid || "", "</td><td style=\"border:1px solid #ccc;padding:4px 6px;\">").concat(esc(item.descricao) || "", (item.detalhe ? "<div style=\"margin-top:3px;font-size:8px;color:#4a6888;border-top:1px dotted #c0cce0;padding-top:2px;word-break:break-word;\">\u21b3 " + esc(item.detalhe) + "</div>" : ""), "</td>").concat(resumoCells).concat(fornCells, "</tr>");
     }).join("");
     var rodapeRows = RODAPE_ROWS.map(function (row) {
@@ -2551,7 +2562,7 @@ var buildMapaHTML = function buildMapaHTML(mapa) {
       return "<td style=\"border:1px solid #ccc;padding:4px 6px;text-align:right;font-weight:bold;background:#f0f2f8;\">".concat(t > 0 ? fmtMoney(t) : "—", "</td>");
     }).join("");
     var fornHdrs = emptyChunk ? th("—", "background:".concat(hdrColor, ";color:#fff;")) : chunk.map(function (f) {
-      return th(esc(f.nome) || "FORNECEDOR", "background:".concat(hdrColor, ";color:#fff;"));
+      var _nF = _fnNumPdf(f, fns); return th((_nF != null ? "<div style=\"font-size:8px;letter-spacing:.7px;opacity:.9;margin-bottom:2px;\">FORN. " + _nF + "</div>" : "") + (esc(f.nome) || "FORNECEDOR"), "background:".concat(hdrColor, ";color:#fff;"));
     }).join("");
     var fornSubHdrs = emptyChunk ? th("VL. UNIT.", "background:".concat(subColor, ";text-align:right;")) : chunk.map(function () {
       return th("VL. UNIT.", "background:".concat(subColor, ";text-align:right;"));
@@ -2950,7 +2961,7 @@ var buildDashboardHTML = function buildDashboardHTML(mapa, now, orcamentos, asso
     donutHTML += '<div style="display:flex;flex-wrap:wrap;gap:3px 8px;justify-content:center;">';
     fnStats.filter(function(s){ return s.itemsWon.length>0; }).forEach(function(s,i){
       donutHTML += '<div style="display:flex;align-items:center;gap:3px;font-size:8px;color:#555;">'
-        +'<span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:'+BAR_COLORS[i%BAR_COLORS.length]+';flex-shrink:0;"></span>'
+        +'<span style="display:inline-block;width:12px;height:12px;line-height:12px;text-align:center;border-radius:2px;color:#fff;font:bold 8px/12px Arial,sans-serif;background:'+BAR_COLORS[i%BAR_COLORS.length]+';flex-shrink:0;">'+(_fnNumPdf(s.f,fns)!=null?_fnNumPdf(s.f,fns):'')+'</span>'
         +esc((s.f.nome||'').substring(0,12))+' '+Math.round(s.itemsWon.length/totalWon*100)+'%'
         +'</div>';
     });
@@ -2994,13 +3005,13 @@ var buildDashboardHTML = function buildDashboardHTML(mapa, now, orcamentos, asso
   barChart += '<div style="display:flex;gap:4px;">';
   fnStats.forEach(function(s,i){
     var col = BAR_COLORS[i%BAR_COLORS.length];
-    barChart += '<div style="flex:1;text-align:center;font-size:7px;color:#555;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-top:2px solid '+col+';">'+esc((s.f.nome||'').substring(0,8))+'</div>';
+    barChart += '<div style="flex:1;text-align:center;font-size:7px;color:#555;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-top:2px solid '+col+';">'+_fnPillPdf(_fnNumPdf(s.f,fns))+esc((s.f.nome||'').substring(0,8))+'</div>';
   });
   barChart += '</div>';
   barChart += '<div style="font-size:8px;color:#c0392b;margin-top:4px;">--- Melhor cota\u00e7\u00e3o: '+fmtR(totalMelhor)+'</div>';
 
   // ── HEATMAP ────────────────────────────────────────────────────────────────
-  var hmGrid = 'display:grid;grid-template-columns:90px repeat('+itens.length+',1fr);gap:2px;font-size:8px;';
+  var hmGrid = 'display:grid;grid-template-columns:130px repeat('+itens.length+',1fr);gap:2px;font-size:8px;';
   var hmHeader = '<div style="padding:3px;"></div>';
   itens.forEach(function(item){
     hmHeader += '<div style="padding:2px 1px;background:#e8ecf2;border-radius:2px;text-align:center;color:#555;font-size:7px;line-height:1.3;overflow:hidden;"><strong>It.'+item.num+'</strong><br>'+esc((item.descricao||'').substring(0,7))+'</div>';
@@ -3008,7 +3019,7 @@ var buildDashboardHTML = function buildDashboardHTML(mapa, now, orcamentos, asso
   var hmBody = '';
   fnStats.forEach(function(s,si){
     var fnCol = BAR_COLORS[si%BAR_COLORS.length];
-    hmBody += '<div style="padding:3px 5px;font-size:7px;color:#333;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-right:2px solid '+fnCol+';text-align:right;">'+esc((s.f.nome||'').substring(0,14))+'</div>';
+    hmBody += '<div style="padding:3px 5px;font-size:7px;color:#333;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-right:2px solid '+fnCol+';text-align:right;">'+_fnPillPdf(_fnNumPdf(s.f,fns),'hm')+esc((s.f.nome||'').substring(0,14))+'</div>';
     itemResults.forEach(function(r){
       var idx = r.rkgs.findIndex(function(p){ return p.fid===s.f.id; });
       var st, txt;
@@ -3046,7 +3057,7 @@ var buildDashboardHTML = function buildDashboardHTML(mapa, now, orcamentos, asso
     var scoreCol = s.score>=70?'#3B6D11':s.score>=40?'#b06000':'#c0392b';
     var row = '<tr style="background:'+bg+';">'
       +'<td style="padding:5px 7px;text-align:center;font-weight:bold;color:'+(rank<=3?hC:'#ccc')+'">'+rank+'\u00b0</td>'
-      +'<td style="padding:5px 7px;font-weight:'+(rank===1?'bold':'normal')+'"><div style="display:flex;align-items:center;gap:5px;"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:'+BAR_COLORS[i%BAR_COLORS.length]+';flex-shrink:0;"></span>'+esc((s.f.nome||'\u2014').toUpperCase())+'</div></td>'
+      +'<td style="padding:5px 7px;font-weight:'+(rank===1?'bold':'normal')+'"><div style="display:flex;align-items:center;gap:5px;"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:'+BAR_COLORS[i%BAR_COLORS.length]+';flex-shrink:0;"></span>'+_fnPillPdf(_fnNumPdf(s.f,fns))+esc((s.f.nome||'\u2014').toUpperCase())+'</div></td>'
       +'<td style="padding:5px 7px;text-align:center;font-size:9px;white-space:nowrap;">'+s.itemsQuoted.length+'/'+n+' ('+fmtPct(s.itemsQuoted.length,n)+')<div style="background:#e0e0e0;border-radius:2px;height:3px;margin-top:2px;overflow:hidden;"><div style="width:'+fmtPct(s.itemsQuoted.length,n)+';height:100%;background:'+BAR_COLORS[i%BAR_COLORS.length]+';border-radius:2px;"></div></div></td>'
       +'<td style="padding:5px 7px;text-align:center;"><span style="background:'+sitB+';color:'+sitC+';padding:1px 7px;border-radius:99px;font-size:8px;font-weight:bold">'+s.itemsWon.length+' item(ns)</span></td>'
       +(temOrcamento?'<td style="padding:5px 7px;text-align:right;color:'+(s.ecoGen>0?'#3B6D11':'#bbb')+';font-weight:'+(s.ecoGen>0?'bold':'normal')+';font-size:9px;">'+(s.ecoGen>0?'\u2193 '+fmtR(s.ecoGen):'\u2014')+'</td>':'')
@@ -3064,7 +3075,7 @@ var buildDashboardHTML = function buildDashboardHTML(mapa, now, orcamentos, asso
     if(empate.length>1) return 'Empate t\u00e9cnico: '+empate.length+' fornecedores venceram '+top.itemsWon.length+' item(ns) cada. Avalie a cobertura antes de decidir.';
     var cobPct=Math.round(top.itemsQuoted.length/n*100);
     var aviso=cobPct<70?' (ATEN\u00c7\u00c3O: cobre apenas '+top.itemsQuoted.length+'/'+n+' itens)':' (cobertura: '+top.itemsQuoted.length+'/'+n+' itens)';
-    return (temOrcamento?'Fornecedor destaque: ':'Menor pre\u00e7o: ')+esc((top.f.nome||'').toUpperCase())+' \u2014 '+top.itemsWon.length+' item(ns)'+aviso+'.';
+    return (temOrcamento?'Fornecedor destaque: ':'Menor pre\u00e7o: ')+(_fnNumPdf(top.f,fns)!=null?'FORN. '+_fnNumPdf(top.f,fns)+' \u00b7 ':'')+esc((top.f.nome||'').toUpperCase())+' \u2014 '+top.itemsWon.length+' item(ns)'+aviso+'.';
   })();
   var resumoBg = temOrcamento ? '#EAF3DE' : '#E6F1FB';
   var resumoBr = temOrcamento ? '3px solid #3B6D11' : '3px solid #185FA5';
