@@ -2351,7 +2351,7 @@ var buildMapaHTML = function buildMapaHTML(mapa) {
               +'<div style="font-size:9px;font-weight:700;color:'+(res0>=0?'#186818':'#aa1c1c')+';margin-top:2px;border-top:1px dotted '+(res0>=0?'#8ecba8':'#e8a0a0')+';padding-top:2px;">'+(res0>=0?'+ ':'\u2212 ')+'R$ '+fmtMoney(Math.abs(res0))+' TOTAL</div>'
              :'\u2014')+'</td>';
       var resC0=r0.vlUnit!==null
-        ?'<td style="border:1px solid #ccc;'+reS0+'text-align:right;">R$ '+fmtMoney(r0.vlUnit)+'</td>'
+        ?'<td style="border:1px solid #ccc;'+reS0+'text-align:right;">R$ '+fmtMoney(r0.vlUnit)+(r0.minFornId&&detalhes[item.id+'_'+r0.minFornId]?'<div style="font-size:8px;color:#4a6888;border-top:1px dotted #c0cce0;margin-top:2px;padding-top:2px;text-align:left;word-break:break-word;">\u21b3 '+esc(detalhes[item.id+'_'+r0.minFornId])+'</div>':'')+'</td>'
          +'<td style="border:1px solid #ccc;'+reS0+'text-align:right;font-weight:bold;">R$ '+fmtMoney(r0.vlTotal||0)+_atendCapPdf(item,r0)+'</td>'
          +'<td style="border:1px solid #ccc;'+reS0+'font-size:9px;">'+(function(){ if(!r0.minFornId) return ''; var _f0=fns.filter(function(x){return x.id===r0.minFornId;})[0]; var _n0=_fnNumPdf(_f0,fns); return _n0!=null?'<div style="margin-bottom:2px;">'+_fnPillPdf(_n0)+'</div>':''; })()+(r0.forn||'')+'</td>'
         :'<td style="border:1px solid #ccc;'+reS0+'"></td><td style="border:1px solid #ccc;'+reS0+'"></td><td style="border:1px solid #ccc;'+reS0+'font-size:9px;"></td>';
