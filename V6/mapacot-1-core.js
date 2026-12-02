@@ -2343,7 +2343,7 @@ var buildMapaHTML = function buildMapaHTML(mapa) {
       var resC0=r0.vlUnit!==null
         ?'<td style="border:1px solid #ccc;'+reS0+'text-align:right;">R$ '+fmtMoney(r0.vlUnit)+'</td>'
          +'<td style="border:1px solid #ccc;'+reS0+'text-align:right;font-weight:bold;">R$ '+fmtMoney(r0.vlTotal||0)+_atendCapPdf(item,r0)+'</td>'
-         +'<td style="border:1px solid #ccc;'+reS0+'font-size:9px;">'+(r0.forn||'')+'</td>'
+         +'<td style="border:1px solid #ccc;'+reS0+'font-size:9px;">'+(function(){ if(!r0.minFornId) return ''; var _f0=fns.filter(function(x){return x.id===r0.minFornId;})[0]; var _n0=_fnNumPdf(_f0,fns); return _n0!=null?'<div style="margin-bottom:2px;">'+_fnPillPdf(_n0)+'</div>':''; })()+(r0.forn||'')+'</td>'
         :'<td style="border:1px solid #ccc;'+reS0+'"></td><td style="border:1px solid #ccc;'+reS0+'"></td><td style="border:1px solid #ccc;'+reS0+'font-size:9px;"></td>';
       return '<tr style="'+bg0+'">'
         +'<td style="border:1px solid #ccc;text-align:center;color:#666;">'+item.num+'</td>'
