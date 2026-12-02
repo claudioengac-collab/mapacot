@@ -1495,6 +1495,7 @@ var calcResumo = function calcResumo(item, fns, precos, qtBase) {
     minForn = null,
     minFornId = null;
   fns.forEach(function (f) {
+    if (f.excluido) return; // ✂ fornecedor cancelado: fora do menor preço (Resumo, relatórios, auditoria)
     var v = parseMoney(precos["".concat(item.id, "_").concat(f.id)]);
     if (v !== null && v > 0 && (minVal === null || v < minVal)) {
       minVal = v;
@@ -1656,6 +1657,15 @@ var getTheme = function getTheme(id) {
 //   • senão, é a posição do fornecedor na lista recebida (+1) — vale para PDF do card e Relatório por Obra, que recebem a lista completa;
 //   • se não der para saber, devolve null e o impresso sai como era antes (sem etiqueta).
 var _fnNumPdf = function (f, fns) { if (f && f.numForn != null) return f.numForn; var i = (fns || []).indexOf(f); return i >= 0 ? i + 1 : null; };
+// NOVO (pedido do Claudio, 01/12/2026 — ✂ cancelar fornecedor): tira da lista os fornecedores CANCELADOS (f.excluido),
+// MAS antes fixa o número de cada um pela posição na lista completa (cancelar não renumera, igual ao 👁).
+// Sem nenhum cancelado devolve a MESMA lista, sem tocar em nada (PDF/Análise/Dashboard idênticos aos de sempre).
+var _fnsSemCancelados = function (fns) {
+  fns = fns || [];
+  if (!fns.some(function (f) { return f && f.excluido; })) return fns;
+  return fns.map(function (f, i) { return (f && f.numForn == null) ? Object.assign({}, f, { numForn: i + 1 }) : f; })
+    .filter(function (f) { return f && !f.excluido; });
+};
 var _fnPillPdf = function (n, mode) {
   if (n == null) return '';
   if (mode === 'hm') return '<span style="display:inline-block;background:#1b3a7a;color:#fff;border-radius:3px;padding:0 4px;font:bold 7px/1.3 Arial,sans-serif;letter-spacing:.4px;white-space:nowrap;margin-right:4px;vertical-align:middle;">FORN. ' + n + '</span>';
@@ -1673,7 +1683,7 @@ var buildAnaliseHTML = function buildAnaliseHTML(mapa, now, orcamentos, associac
     return isNaN(d.getTime()) ? now : d;
   })();
   var T = getTheme(mapa.corTema); var hdrColor = T.hdr;
-  var fns = mapa.fornecedores || []; var itens = mapa.itens || []; var precos = mapa.precos || {};
+  var fns = _fnsSemCancelados(mapa.fornecedores || []); var itens = mapa.itens || []; var precos = mapa.precos || {};
   var fmtR = function(v){ return 'R$\u00a0' + fmtMoney(v); };
   var obraOrc = mapa.obra && orcamentos[mapa.obra] ? orcamentos[mapa.obra] : null;
   var obraOrcItens = obraOrc ? (Array.isArray(obraOrc) ? obraOrc : (obraOrc.itens||[])) : [];
@@ -2244,7 +2254,7 @@ var buildMapaHTML = function buildMapaHTML(mapa) {
   var orcamentos = arguments.length > 2 && arguments[2] !== undefined ? arguments[2] : {};
   var associacoes = arguments.length > 3 && arguments[3] !== undefined ? arguments[3] : [];
   var T = getTheme(mapa.corTema);
-  var fns = mapa.fornecedores || [];
+  var fns = _fnsSemCancelados(mapa.fornecedores || []);
   var itens = mapa.itens || [];
   var precos = mapa.precos || {};
   var detalhes = mapa.detalhes || {};
@@ -2870,7 +2880,7 @@ var buildDashboardHTML = function buildDashboardHTML(mapa, now, orcamentos, asso
     return isNaN(d.getTime()) ? now : d;
   })();
   var T = getTheme(mapa.corTema); var hC = T.hdr;
-  var fns = mapa.fornecedores || []; var itens = mapa.itens || []; var precos = mapa.precos || {};
+  var fns = _fnsSemCancelados(mapa.fornecedores || []); var itens = mapa.itens || []; var precos = mapa.precos || {};
   var fmtR = function(v){ return 'R$\u00a0' + fmtMoney(v); };
   var obraOrc = mapa.obra && orcamentos[mapa.obra] ? orcamentos[mapa.obra] : null;
   var obraOrcItens = obraOrc ? (Array.isArray(obraOrc) ? obraOrc : (obraOrc.itens||[])) : [];
@@ -3247,6 +3257,7 @@ var gerarRelatorioInsumo = function gerarRelatorioInsumo(mapasComCurrent, insumo
     var allForns = Array.from(new Set(
       resultados.flatMap(function(r) {
         return (r.mapa.fornecedores || [])
+          .filter(function(f){ return !f.excluido; })
           .map(function(f){ return (f.nome||"").toUpperCase(); })
           .filter(Boolean);
       })
@@ -3273,7 +3284,7 @@ var gerarRelatorioInsumo = function gerarRelatorioInsumo(mapasComCurrent, insumo
 
       var fornCells = allForns.map(function(fname) {
         var f = (mapa.fornecedores || []).find(function(x){
-          return (x.nome||"").toUpperCase() === fname;
+          return !x.excluido && (x.nome||"").toUpperCase() === fname;
         });
         if (!f) return "<td style=\"text-align:center;color:#ccc;width:65px;\">\u2014</td>";
         var v = parseMoney((mapa.precos||{})[""+item.id+"_"+f.id]);

@@ -1613,7 +1613,7 @@ var _useState27 = useState(init),
            (i.detalhe||'').toUpperCase().includes(termo);
   }) : itens;
   var itensVisiveis = filteredItens.filter(function(i) { return !ocultos.has(i.id); });
-  var fornecedoresVisiveis = fornecedores.filter(function(f) { return !fornOcultos.has(f.id); });
+  var fornecedoresVisiveis = fornecedores.filter(function(f) { return !fornOcultos.has(f.id) && !f.excluido; });
   // NOVO (v26): cópia só para os IMPRESSOS (PDF, Análise, Dashboard) com o número da coluna na lista completa (numForn).
   // A lista original (fornecedoresVisiveis) continua igual para todo o resto da tela.
   var fornecedoresVisiveisNum = fornecedoresVisiveis.map(function(f) { return Object.assign({}, f, { numForn: fornecedores.indexOf(f) + 1 }); });
@@ -2120,7 +2120,7 @@ var _useState27 = useState(init),
         style: _objectSpread(_objectSpread({}, thC), {}, {
           padding: "4px 6px",
           borderLeft: "1px solid rgba(255,255,255,0.2)",
-          opacity: fornOcultos.has(f.id) ? 0.45 : 1
+          opacity: (fornOcultos.has(f.id) || f.excluido) ? 0.45 : 1
         })
       }, /*#__PURE__*/React.createElement("div", {
         style: { display: "flex", flexDirection: "column", alignItems: "stretch", gap: 4 }
@@ -2209,7 +2209,7 @@ var _useState27 = useState(init),
           border: "1px solid rgba(255,255,255,0.3)", borderRadius: 3,
           background: "rgba(255,255,255,0.15)", padding: "3px 6px",
           fontSize: 11, fontWeight: 700, color: "#fff",
-          whiteSpace: "normal", overflow: "visible", textOverflow: "clip", lineHeight: 1.25
+          whiteSpace: "normal", overflow: "visible", textOverflow: "clip", lineHeight: 1.25, textDecoration: f.excluido ? "line-through" : "none"
         }
       }, f.nome || "NOME DO FORNECEDOR"),
       /*#__PURE__*/React.createElement("div", {
@@ -2234,6 +2234,15 @@ var _useState27 = useState(init),
         title: fornOcultos.has(f.id) ? "Mostrar fornecedor" : "Ocultar fornecedor",
         style: { cursor:"pointer", fontSize:13, userSelect:"none", display:"inline-flex", alignItems:"center" }
       }, fornOcultos.has(f.id) ? "\uD83D\uDEAB" : "\uD83D\uDC41"),
+      // NOVO (pedido do Claudio, 01/12/2026): ✂ cancelar fornecedor — igual à ✂ da linha do item (clica: cancela e fica
+      // gravado no mapa; clica de novo (🔒): volta). Não apaga nada e não renumera.
+      /*#__PURE__*/React.createElement("span", {
+        "data-btn-cancel-forn": f.excluido ? "1" : "0",
+        role: "button",
+        onClick: function onClick() { return updForn(f.id, "excluido", !f.excluido); },
+        title: f.excluido ? "RESTAURAR FORNECEDOR AO MAPA" : "CANCELAR FORNECEDOR (sai da conta e do PDF; clique de novo para voltar)",
+        style: { cursor: "pointer", fontSize: 13, userSelect: "none", display: "inline-flex", alignItems: "center", color: f.excluido ? "#fff" : "rgba(255,255,255,.75)", background: f.excluido ? "#c0392b" : "transparent", borderRadius: 3, padding: f.excluido ? "1px 3px" : 0 }
+      }, f.excluido ? "\uD83D\uDD12" : "\u2702"),
       // FIX (pedido do Claudio — percentual por insumo): ícone pra aplicar um percentual de uma
       // vez em TODOS os itens deste fornecedor — junto dos ícones que já existiam aqui (excluir,
       // mostrar/ocultar), seguindo o mesmo padrão visual. Agora abre a janela SOMAR / DESCONTAR
@@ -2552,23 +2561,24 @@ var _useState27 = useState(init),
         var pctAtualNum = parseNumBR(pctAtualStr || "") || 0;
         var pctNeg = String(pctAtualStr || "").charAt(0) === "-";
         var pctAbsStr = pctNeg ? String(pctAtualStr).slice(1) : pctAtualStr;
-        var cellBg = fornOcultos.has(f.id) ? bg : (isMin ? T.best : isRank2 ? "#ffe4b0" : isRank3 ? "#ffcece" : bg);
-        var cellColor = fornOcultos.has(f.id) ? "#bbb" : (isMin ? "#1a6a1a" : isRank2 ? "#a05000" : isRank3 ? "#a01010" : undefined);
+        var _fInativo = fornOcultos.has(f.id) || !!f.excluido;
+        var cellBg = _fInativo ? bg : (isMin ? T.best : isRank2 ? "#ffe4b0" : isRank3 ? "#ffcece" : bg);
+        var cellColor = _fInativo ? "#bbb" : (isMin ? "#1a6a1a" : isRank2 ? "#a05000" : isRank3 ? "#a01010" : undefined);
         return _isAtendido
-          ? /*#__PURE__*/React.createElement("td", Object.assign({}, _cellProps, { key: key, style: Object.assign({}, _cellProps.style, {textAlign:'right'}) }), (_precos$key = precos[key]) ? _precos$key : '—')
+          ? /*#__PURE__*/React.createElement("td", Object.assign({}, _cellProps, { key: key, style: Object.assign({}, _cellProps.style, {textAlign:'right'}, f.excluido ? { opacity: 0.4, textDecoration: 'line-through' } : {}) }), (_precos$key = precos[key]) ? _precos$key : '—')
           : /*#__PURE__*/React.createElement("td", {
               key: key,
               style: _objectSpread(_objectSpread({}, SC.td), {}, {
                 borderLeft: "1px solid #e4e8f4",
                 background: cellBg,
                 padding: "3px 4px",
-                opacity: fornOcultos.has(f.id) ? 0.35 : 1
+                opacity: _fInativo ? 0.35 : 1
               })
             },
               /*#__PURE__*/React.createElement("input", {
                 value: baseAtualStr,
                 placeholder: "0,00",
-                disabled: fornOcultos.has(f.id),
+                disabled: _fInativo,
                 onChange: function onChange(e) {
                   var v = e.target.value.replace(/[^0-9.,]/g, "");
                   if (pctAtualNum !== 0) {
@@ -2612,26 +2622,26 @@ var _useState27 = useState(init),
                   // de % ao lado não foi tocado, só este de preço.
                   width: "100%", textAlign: "right", fontSize: 11, border: "1px solid #ddd",
                   borderRadius: 3, padding: "8px 4px", color: cellColor, fontWeight: isMin ? 700 : isRank2 ? 600 : isRank3 ? 600 : 400,
-                  background: "#fff"
+                  background: "#fff", textDecoration: f.excluido ? "line-through" : "none"
                 }
               }),
               /*#__PURE__*/React.createElement("div", { style: { display: "flex", alignItems: "center", justifyContent: "center", gap: 2, marginTop: 2 } },
                 // Área de toque maior que o botão desenhado (margem negativa: o layout da linha NÃO muda de tamanho).
                 /*#__PURE__*/React.createElement("span", {
-                  role: "button", "aria-disabled": fornOcultos.has(f.id) ? "true" : "false",
+                  role: "button", "aria-disabled": _fInativo ? "true" : "false",
                   title: pctNeg ? "DESCONTO (\u2212). Toque para trocar para SOMA (+)" : "SOMA (+). Toque para trocar para DESCONTO (\u2212)",
-                  onClick: function onClick() { if (fornOcultos.has(f.id)) return; if (!pctNeg && parseNumBR(pctAbsStr) >= 100) { alert("O desconto precisa ser menor que 100%. Reduza o percentual antes de trocar para desconto (−)."); return; } recalcularPrecoComPct(item.id, f.id, baseAtualStr, pctNeg ? pctAbsStr : "-" + pctAbsStr); },
-                  style: { display: "inline-flex", padding: "5px 4px", margin: "-5px -4px", cursor: fornOcultos.has(f.id) ? "default" : "pointer", userSelect: "none", WebkitTapHighlightColor: "transparent" }
+                  onClick: function onClick() { if (_fInativo) return; if (!pctNeg && parseNumBR(pctAbsStr) >= 100) { alert("O desconto precisa ser menor que 100%. Reduza o percentual antes de trocar para desconto (−)."); return; } recalcularPrecoComPct(item.id, f.id, baseAtualStr, pctNeg ? pctAbsStr : "-" + pctAbsStr); },
+                  style: { display: "inline-flex", padding: "5px 4px", margin: "-5px -4px", cursor: _fInativo ? "default" : "pointer", userSelect: "none", WebkitTapHighlightColor: "transparent" }
                 }, /*#__PURE__*/React.createElement("span", {
                   "data-pct-sinal": pctNeg ? "desc" : "soma",
                   style: { width: 18, height: 14, boxSizing: "border-box", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 800, lineHeight: 1, borderRadius: 3,
-                    opacity: fornOcultos.has(f.id) ? 0.5 : 1,
+                    opacity: _fInativo ? 0.5 : 1,
                     border: "1px solid " + (pctNeg ? "#2e9e5b" : "#ffb03a"), background: pctNeg ? "#e6f6ec" : "#fff8ec", color: pctNeg ? "#136c3a" : "#b06000" }
                 }, pctNeg ? "\u2212" : "+")),
                 /*#__PURE__*/React.createElement("input", {
                   value: pctAbsStr,
                   placeholder: "%",
-                  disabled: fornOcultos.has(f.id),
+                  disabled: _fInativo,
                   title: "Percentual sobre o preço deste item (botão ao lado: + soma, \u2212 desconto)",
                   onChange: function onChange(e) {
                     var v = e.target.value.replace(/[^0-9.,]/g, "");
@@ -2737,7 +2747,8 @@ var _useState27 = useState(init),
         style: _objectSpread(_objectSpread({}, SC.td), {}, {
           textAlign: "right",
           fontWeight: 700,
-          borderLeft: "1px solid #e4e8f4"
+          borderLeft: "1px solid #e4e8f4",
+          opacity: f.excluido ? 0.4 : 1, textDecoration: f.excluido ? "line-through" : "none"
         })
       }, t > 0 ? fmtMoney(t) : "—");
     }), emptyChunk && /*#__PURE__*/React.createElement("td", {
@@ -2856,7 +2867,8 @@ var _useState27 = useState(init),
               textAlign: "right",
               fontWeight: 700,
               color: "#1a56b0",
-              borderLeft: "1px solid #e4e8f4"
+              borderLeft: "1px solid #e4e8f4",
+              opacity: f.excluido ? 0.4 : 1, textDecoration: f.excluido ? "line-through" : "none"
             })
           }, vl > 0 ? fmtMoney(vl) : "—");
         }
