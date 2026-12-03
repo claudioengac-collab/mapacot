@@ -1911,7 +1911,9 @@ var buildRelatorioPDF = function(pedidosFilt, rf, itensDoMapa, itensAtendMap) {
   if(rf.insumo && rf.insumo.length) fi.push('Insumo: <b>'+rf.insumo.map(esc).join(', ')+'</b>');
   if(rf.status && rf.status.length) fi.push('Status: <b>'+rf.status.map(function(s){ return sL[s]||esc(s); }).join(', ')+'</b>');
   if(!fi.length) fi.push('<b>Todos os pedidos (sem filtros)</b>');
-  var vT=pedidosFilt.reduce(function(s,p){ return s+Number(p.total||0); },0);
+  // NOVO (pedido do Claudio, 03/12/2026): pedido cancelado não entra no valor total, no TOTAL GERAL nem no consolidado
+  // por insumo. Ele continua listado em PEDIDOS (linha rosa, valor riscado, "não soma") e contado em "Cancelados".
+  var vT=pedidosFilt.filter(function(p){ return p.status!=='cancelado'; }).reduce(function(s,p){ return s+Number(p.total||0); },0);
   var nR=pedidosFilt.filter(function(p){ return p.status==='recebido'; }).length;
   var nRasc=pedidosFilt.filter(function(p){ return p.status==='rascunho'; }).length;
   var nEmit=pedidosFilt.filter(function(p){ return p.status==='emitido'; }).length;
@@ -1919,16 +1921,18 @@ var buildRelatorioPDF = function(pedidosFilt, rf, itensDoMapa, itensAtendMap) {
   var pR=pedidosFilt.map(function(po,i){
     var sc=sC[po.status]||'#666'; var sl=sL[po.status]||po.status;
     var il=(po.itens||[]).map(function(it){ return esc(it.descricao)+(it.detalhe?' ('+esc(it.detalhe)+')':''); }).join(', ');
-    return '<tr style="background:'+(i%2===0?'#fff':'#f9f9f9')+'">'
+    var cc=(po.status==='cancelado');
+    return '<tr style="background:'+(cc?'#fdecea':(i%2===0?'#fff':'#f9f9f9'))+'">'
       +'<td style="font-weight:bold;color:#7c3aed">PO-'+String(po.numero).padStart(3,'0')+'</td>'
       +'<td>'+fD(po.data_emissao||po.criado_em)+'</td>'
       +'<td>'+esc(po.obra)+'</td><td>'+esc(po.fornecedor_nome)+'</td>'
       +'<td style="font-size:8px">'+il+'</td>'
-      +'<td style="text-align:right">'+fR(po.total)+'</td>'
-      +'<td style="color:'+sc+';font-weight:bold;font-size:9px">'+sl+'</td></tr>';
+      +'<td style="text-align:right">'+(cc?'<s style="color:#999">'+fR(po.total)+'</s>':fR(po.total))+'</td>'
+      +'<td style="color:'+sc+';font-weight:bold;font-size:9px">'+sl+(cc?'<br><span style="font-weight:normal;font-size:7px">não soma</span>':'')+'</td></tr>';
   }).join('');
   var iM={};
   pedidosFilt.forEach(function(po){
+    if(po.status==='cancelado') return; // cancelado fica fora do consolidado (valor e quantidade por fornecedor)
     (po.itens||[]).forEach(function(it){
       var k=(it.descricao||'')+'|||'+(it.detalhe||'');
       if(!iM[k]){
@@ -2005,7 +2009,7 @@ var buildRelatorioPDF = function(pedidosFilt, rf, itensDoMapa, itensAtendMap) {
     +'<h3 style="color:#2a5298;border-bottom:2px solid #2a5298">PEDIDOS</h3>'
     +(pedidosFilt.length===0?'<p style="color:#888;text-align:center;padding:20px">Nenhum pedido encontrado para os filtros selecionados.</p>'
       :'<table><thead><tr><th>No PO</th><th>Data</th><th>Obra</th><th>Fornecedor</th><th>Insumos</th><th style="text-align:right">Total</th><th>Status</th></tr></thead><tbody>'
-      +pR+'<tr class="tf"><td colspan="5" style="text-align:right">TOTAL GERAL</td><td style="text-align:right">'+fR(vT)+'</td><td></td></tr></tbody></table>')
+      +pR+'<tr class="tf"><td colspan="5" style="text-align:right">TOTAL GERAL'+(nC?' (sem os cancelados)':'')+'</td><td style="text-align:right">'+fR(vT)+'</td><td></td></tr></tbody></table>')
     +'<h3 style="color:#7c3aed;border-bottom:2px solid #7c3aed">CONSOLIDADO POR INSUMO</h3>'
     +(Object.keys(iM).length===0?'<p style="color:#888;text-align:center;padding:20px">Sem insumos para exibir.</p>'
       :'<table><thead><tr><th class="p">Insumo / Detalhe</th><th class="p" style="text-align:center">Un.</th>'
@@ -2093,13 +2097,18 @@ var montarCorpoPedidoHTML = function montarCorpoPedidoHTML(po) {
     if(freteVal) finHTML += '<tr style="background:#f9f9f9"><td colspan="'+colspanFin+'" style="text-align:right;font-size:9px;color:#185FA5;">Frete '+(freteMode==='%'?'('+freteVal+'%)':'')+' </td><td style="text-align:right;font-size:9px;color:#185FA5;">+ '+fR(vlFrete)+'</td></tr>';
   }
   var totalFmt = fR(po.total||0);
+  // NOVO (pedido do Claudio, 03/12/2026 — pedido cancelado no relatório): pedido com status "cancelado" sai com
+  // cabeçalho vermelho, tarja "PEDIDO CANCELADO" e o total riscado (não vale como compra). Qualquer outro status
+  // (inclusive ausente) sai EXATAMENTE como antes — nenhum byte muda.
+  var cancelado = (po.status === 'cancelado');
   var obsHTML = po.observacao ? '<div class="obs"><strong>Observações:</strong> ' + po.observacao + '</div>' : '';
   var mpLabel = mapasEnvolvidosNoPedido.length ? ('MP N' + String.fromCharCode(186) + ' ' + mapasEnvolvidosNoPedido.slice().sort(function(a,b){return a-b;}).join(', ') + ' &nbsp;' + String.fromCharCode(183) + '&nbsp; ') : '';
-  return '<div class="hdr">'
-    + '<h2>🛒 PEDIDO DE COMPRA &nbsp; ' + num + '</h2>'
+  return '<div class="hdr"' + (cancelado ? ' style="background:#a32d2d;"' : '') + '>'
+    + '<h2>🛒 PEDIDO DE COMPRA &nbsp; ' + num + (cancelado ? ' &nbsp;—&nbsp; CANCELADO' : '') + '</h2>'
     + '<p style="margin:3px 0 0;font-size:9px;opacity:.85;">' + mpLabel + esc(po.obra||'') + ' &nbsp;·&nbsp; Emitido em ' + dt + '</p>'
     + '</div>'
     + '<div class="body">'
+    + (cancelado ? '<div style="border:2px solid #a32d2d;background:#fdecea;color:#a32d2d;text-align:center;font-weight:bold;font-size:15px;padding:9px 10px;margin-bottom:12px;border-radius:4px;">⛔ PEDIDO CANCELADO<div style="font-size:9px;font-weight:normal;margin-top:2px;">Este pedido foi cancelado: não vale como compra e o valor dele não entra na soma total dos pedidos.</div></div>' : '')
     + '<div class="grid">'
     + '<div class="box"><label>Fornecedor</label><span>' + esc(po.fornecedor_nome||'') + '</span></div>'
     + '<div class="box"><label>Número do Pedido</label><span style="color:#7c3aed;font-size:16px;">' + num + '</span></div>'
@@ -2110,7 +2119,9 @@ var montarCorpoPedidoHTML = function montarCorpoPedidoHTML(po) {
     + '<table>'
     + '<thead><tr><th>#</th>' + (mostrarColunaMapa ? '<th>Mapa</th>' : '') + '<th>Descrição</th><th>Detalhe</th><th>Unid.</th><th style="text-align:right">Qt.</th><th style="text-align:right">Vl. Unit.</th><th style="text-align:right">Vl. Total</th></tr></thead>'
     + '<tbody>' + itensHTML + finHTML
-    + '<tr class="tr"><td colspan="'+colspanTotal+'" style="text-align:right;">TOTAL DO PEDIDO</td><td style="text-align:right;font-size:13px;">' + totalFmt + '</td></tr>'
+    + (cancelado
+        ? '<tr class="tr" style="background:#fdecea;color:#a32d2d;"><td colspan="'+colspanTotal+'" style="text-align:right;">TOTAL DO PEDIDO (CANCELADO — não soma)</td><td style="text-align:right;font-size:13px;"><s>' + totalFmt + '</s></td></tr>'
+        : '<tr class="tr"><td colspan="'+colspanTotal+'" style="text-align:right;">TOTAL DO PEDIDO</td><td style="text-align:right;font-size:13px;">' + totalFmt + '</td></tr>')
     + '</tbody></table>'
     + obsHTML
     + '<div class="sign">'
@@ -2176,8 +2187,17 @@ var buildRelatorioPedidosCompletosPDF = function buildRelatorioPedidosCompletosP
   if (rf.de) descricaoFiltros.push('De: <b>' + fD(rf.de) + '</b>');
   if (rf.ate) descricaoFiltros.push('Até: <b>' + fD(rf.ate) + '</b>');
   if (!descricaoFiltros.length) descricaoFiltros.push('<b>Todos os pedidos do sistema (nenhum filtro aplicado)</b>');
+  // NOVO (pedido do Claudio, 03/12/2026): pedido cancelado continua saindo no relatório (com a tarja de cancelado,
+  // feita em "montarCorpoPedidoHTML"), mas NÃO entra na soma. A capa mostra quantos são válidos e quantos cancelados,
+  // e o valor total dos pedidos válidos (soma de "po.total" só dos não cancelados).
+  var nCancCapa = pedidosFiltrados.filter(function(po){ return po.status === 'cancelado'; }).length;
+  var nValCapa = pedidosFiltrados.length - nCancCapa;
+  var vTotalCapa = pedidosFiltrados.filter(function(po){ return po.status !== 'cancelado'; }).reduce(function(sm,po){ return sm + Number(po.total||0); },0);
   var capaHTML = '<div class="capa">📋 <b>PEDIDOS SELECIONADOS</b> — ' + descricaoFiltros.join(' &nbsp;·&nbsp; ')
-    + '<br><b>' + pedidosFiltrados.length + ' pedido' + (pedidosFiltrados.length===1?'':'s') + ' encontrado' + (pedidosFiltrados.length===1?'':'s') + '</b></div>';
+    + '<br><b>' + pedidosFiltrados.length + ' pedido' + (pedidosFiltrados.length===1?'':'s') + ' encontrado' + (pedidosFiltrados.length===1?'':'s') + '</b>'
+    + (nCancCapa ? ' &nbsp;·&nbsp; ' + nValCapa + ' válido' + (nValCapa===1?'':'s') + ' + <b style="color:#a32d2d;">' + nCancCapa + ' cancelado' + (nCancCapa===1?'':'s') + '</b>' : '')
+    + (pedidosFiltrados.length ? '<br>VALOR TOTAL DOS PEDIDOS' + (nCancCapa ? ' (sem os cancelados)' : '') + ': <b>R$ ' + fmtBRL(vTotalCapa) + '</b>' : '')
+    + '</div>';
   if (!pedidosFiltrados.length) {
     return '<!DOCTYPE html><html><head><meta charset="UTF-8">' + css + '</head><body>'
       + capaHTML
