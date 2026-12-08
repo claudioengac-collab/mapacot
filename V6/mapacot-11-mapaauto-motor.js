@@ -218,6 +218,59 @@ var MapaAutoMotor = (function () {
     return { ok: false, motivo: 'conta' };
   }
 
+  // ── LEITURA POR IA (Fase 2) ───────────────────────────────────────────────────
+  // Transforma o JSON que a função de IA devolveu nas MESMAS linhas do leitor grátis. A IA só COPIA o que está impresso
+  // (quantidade, unidade, unitário, desconto, total, emitente); quem refaz quantidade × unitário = total, o desconto e a soma é este código.
+  // Aceita a resposta nova (versao 2) e a antiga (só descrição, unidade e preço). Não faz rede e não altera o que recebe.
+  // Número que vem do JSON vale como está (27.1 = R$ 27,10); texto segue o padrão brasileiro ("27,10", "1.420").
+  function numIA(v) {
+    if (typeof v === 'number') return isFinite(v) ? v : NaN;
+    if (v === null || v === undefined) return NaN;
+    var t = String(v).replace(/R\$|\s/g, '');
+    if (t === '' || !/^-?[\d.,]+$/.test(t)) return NaN;
+    if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.');
+    else if (/^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+    var n = parseFloat(t);
+    return isNaN(n) ? NaN : n;
+  }
+  function leituraDeIA(parsed, itens) {
+    parsed = parsed || {}; itens = itens || parsed.itens || [];
+    var v2 = parsed.versao === 2, linhas = [], naoFecha = 0, soma = 0, comTotal = 0;
+    itens.forEach(function (oi) {
+      if (!oi || !oi.descricao) return;
+      var q = numIA(oi.qtd); if (!(q > 0)) q = null;
+      var un = numIA(v2 && oi.unitario != null ? oi.unitario : oi.preco);
+      var tot = v2 && oi.total != null ? numIA(oi.total) : NaN;
+      var desc = v2 ? numIA(oi.desconto) : NaN; if (!(desc > 0)) desc = 0;
+      var l = { n: linhas.length + 1, pagina: 1, codigo: '', descricao: String(oi.descricao), descricaoOriginal: String(oi.descricao), qtd: q, qtdTxt: q === null ? '' : String(q).replace('.', ','), unid: oi.unidade ? String(oi.unidade) : '', unitario: un, total: isNaN(tot) ? null : tot, desconto: desc, contaOk: null, comDesconto: false, avisos: [], origem: 'ia' };
+      if (v2 && l.qtd > 0 && l.unitario >= 0 && l.total !== null) {
+        var cf = conferirConta(l);
+        l.contaOk = cf.ok; l.comDesconto = !!cf.comDesconto;
+        if (!cf.ok) { l.avisos.push('A conta quantidade × unitário = total não fecha nesta linha.'); naoFecha++; }
+        if (l.desconto) l.avisos.push('O PDF traz desconto nesta linha.');
+      }
+      if (l.total !== null) { soma += l.total; comTotal++; }
+      linhas.push(l);
+    });
+    var patch = { linhas: linhas, layout: 'ia', motivoIA: null, temColunaUnidade: linhas.some(function (l) { return !!l.unid; }), somaConfere: null, linhasSemConta: naoFecha };
+    var emitente = null, comprador = null;
+    if (v2) {
+      var td = numIA(parsed.total_documento), todas = linhas.length > 0 && comTotal === linhas.length;
+      patch.somaLinhas = todas ? arred2(soma) : null;
+      patch.totalDocumento = isNaN(td) ? null : [td];
+      patch.somaConfere = todas && !isNaN(td) ? Math.abs(td - patch.somaLinhas) <= 0.05 : null;
+      var e0 = parsed.emitente || {}, c0 = parsed.comprador || {};
+      emitente = { cnpj: e0.cnpj || null, razao: e0.razao || null, fantasia: e0.fantasia || null, numero: e0.numero || null, data: e0.data || null };
+      comprador = { cnpj: c0.cnpj || null, razao: c0.nome || null };
+      // o comprador conhecido nunca é fornecedor (mesma lista do leitor grátis)
+      var dEm = soDigitos(emitente.cnpj);
+      if ((dEm && COMPRADORES_CNPJ.some(function (c) { return soDigitos(c) === dEm; })) || COMPRADORES_NOME.test(maiusc((emitente.razao || '') + ' ' + (emitente.fantasia || '')))) {
+        emitente = { cnpj: null, razao: null, fantasia: null, numero: emitente.numero, data: emitente.data };
+      }
+    }
+    return { patch: patch, emitente: emitente, comprador: comprador, versao: v2 ? 2 : 1 };
+  }
+
   // ── EMITENTE (quem emitiu o orçamento) e COMPRADOR (quem pediu) ───────────────
   var COMPRADORES_CNPJ = ['23.864.271/0001-90']; // PINHEIRO ENGENHARIA IMP EXP LTDA (comprador de todos os PDFs)
   var COMPRADORES_NOME = /PINHEIRO ENGENHARIA/i;
@@ -852,7 +905,7 @@ var MapaAutoMotor = (function () {
     // casamento
     casarLinhasDoPdf: casarLinhasDoPdf, medidaDiferente: medidaDiferente, conflitoAprendido: conflitoAprendido, dataCurta: dataCurta, dataDoAprendido: dataDoAprendido, chaveTexto: chaveTexto,
     // leitor
-    lerPDF: lerPDF, agruparLinhas: agruparLinhas, conferirConta: conferirConta,
+    lerPDF: lerPDF, agruparLinhas: agruparLinhas, conferirConta: conferirConta, leituraDeIA: leituraDeIA, numIA: numIA,
     papelDoCabecalho: papelDoCabecalho, numeroBR: numeroBR, ehNumeroBR: ehNumeroBR,
     // utilidades
     semAcento: semAcento, minusc: minusc, maiusc: maiusc, limparTxt: limparTxt, soDigitos: soDigitos, arred2: arred2,

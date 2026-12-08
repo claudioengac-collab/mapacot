@@ -266,7 +266,19 @@
       avisos.push(plural(L.linhas.length, 'linha de produto lida', 'linhas de produto lidas') + '. O sistema confere quantidade × unitário = total de cada linha e avisa quando não fecha.' + (L.somaConfere === true ? ' A soma das linhas bate com o total do PDF.' : ''));
       if (L.temColunaUnidade === false) avisos.push('Este PDF não informa a unidade (UN, PT, KG): o sistema vai usar a unidade do insumo e avisar se a conta não fechar.');
     }
-    if (pdf.ia) avisos.push(plural(L.linhas.length, 'linha lida', 'linhas lidas') + ' pela IA' + (pdf.ia.custo != null ? ' (custo ≈ R$ ' + fmtBRL(pdf.ia.custo) + ')' : '') + '. A IA só entrega descrição e preço; a quantidade e a unidade vêm do texto do PDF quando o preço e a descrição batem.');
+    if (pdf.ia) {
+      var iaTxt = plural(L.linhas.length, 'linha lida', 'linhas lidas') + ' pela IA' + (pdf.ia.custo != null ? ' (custo ≈ R$ ' + fmtBRL(pdf.ia.custo) + ')' : '') + '. ';
+      if (pdf.ia.versao === 2) iaTxt += 'A IA copiou do PDF descrição, unidade, quantidade, preço e total de cada linha; o sistema refez a conta quantidade × unitário = total.' + (L.somaConfere === true ? ' A soma das linhas bate com o total do PDF.' : '');
+      else iaTxt = (pdf.ia.volta ? 'A leitura completa da IA não respondeu; usei a leitura simples (só descrição e preço). ' : '') + iaTxt + 'A IA só entrega descrição e preço; a quantidade e a unidade vêm do texto do PDF quando o preço e a descrição batem.';
+      avisos.push(iaTxt);
+    }
+    var avisoIA = null;
+    if (pdf.ia && pdf.ia.versao === 2 && (L.linhasSemConta || L.somaConfere === false)) {
+      avisoIA = h('div', { className: 'ma-aviso', 'data-ma': 'conta-ia' },
+        L.linhasSemConta ? h(React.Fragment, null, h('div', null, 'A conta quantidade × unitário = total não fecha em ' + plural(L.linhasSemConta, 'linha', 'linhas') + ' (leitura da IA):'), h(LinhasComProblema, { leitura: L })) : null,
+        L.somaConfere === false ? h('div', { style: L.linhasSemConta ? { marginTop: 6 } : null }, 'A soma das linhas (' + MM().fmtMoeda(L.somaLinhas) + ') não bate com o total do PDF (' + MM().fmtMoeda(L.totalDocumento && L.totalDocumento[0]) + '). Pode faltar ou sobrar uma linha.') : null,
+        h('div', { style: { marginTop: 6 } }, 'Confira no passo 3: o preço entra como a IA leu.'));
+    }
     var sugIA = null;
     if (L.motivoIA && !pdf.ia && !f.ignorado) {
       var m = L.motivoIA;
@@ -298,6 +310,7 @@
         h('div', { style: { display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' } }, h('span', { className: 'ma-sec-t' }, 'LEITURA'), chip(pdf.ia ? 'az' : 's', txtLeitor), pdf.iaLendo ? chip('s', 'IA LENDO…') : (pdf.ia ? btn('Voltar ao leitor grátis', function () { p.onVoltarGratis(pdf.id); }, { cls: 'pq', attrs: { 'data-ma': 'voltar-gratis' } }) : btn('Ler este PDF com IA', function () { p.onLerIA(pdf.id); }, { cls: 'pq', attrs: { 'data-ma': 'ler-ia' } }))),
         avisos.map(function (a, i) { return h('div', { key: i, className: 'ma-nota' }, a); }),
         pdf.iaErro ? h('div', { className: 'ma-erro', 'data-ma': 'erro-ia' }, pdf.iaErro) : null,
+        avisoIA,
         sugIA) : null);
   }
   function Leitura(p) {
@@ -739,7 +752,24 @@
       updPdf(id, function (x) { return copia(x, { fornecedor: copia(x.fornecedor, { nome: nome, escolhido: true, ignorado: false, lembrarCnpj: lembrarCnpj === undefined ? x.fornecedor.lembrarCnpj : !!lembrarCnpj }) }); });
     };
 
-    // ── leitura por IA (só quando ele clica) — mesma função do "Ler com IA" ──
+    // ── leitura por IA (só quando ele clica) ──
+    // 1º tenta a função nova (parse-orcamento-v2): ela devolve quantidade, unidade, unitário, desconto, total e emitente COMO ESTÃO NO PDF,
+    // e a conta quantidade × unitário = total é refeita aqui (M.leituraDeIA). 2º, se ela não responder, usa a antiga (parse-orcamento):
+    // só descrição, unidade e preço, como sempre foi. Se a nova estourar o tempo, NÃO tenta a antiga (evita cobrar duas vezes).
+    var chamarIA = function (funcao, b64, nomeArq, ms, exigeV2) {
+      var ctl = new AbortController(), alarme = setTimeout(function () { ctl.abort(); }, ms);
+      return fetch(SUPABASE_URL + '/functions/v1/' + funcao, { method: 'POST', headers: Object.assign({}, SB, { 'Content-Type': 'application/json' }), body: JSON.stringify({ pdf_base64: b64, filename: nomeArq }), signal: ctl.signal })
+        .then(function (r) { if (!r.ok) throw new Error('O servidor respondeu com erro (' + r.status + '). Tente novamente em instantes.'); return r.json(); })
+        .then(function (data) {
+          clearTimeout(alarme);
+          if (data.error) throw new Error((data.error && data.error.message) || 'Erro na IA');
+          var txt = (data.content || []).filter(function (b) { return b.type === 'text'; }).map(function (b) { return b.text; }).join('');
+          var parsed = JSON.parse(txt.replace(/```json|```/g, '').trim());
+          if (exigeV2 && !(parsed && parsed.versao === 2 && Array.isArray(parsed.itens))) throw new Error('A IA devolveu um formato inesperado.');
+          return { data: data, parsed: parsed };
+        })
+        .catch(function (e) { clearTimeout(alarme); throw e; });
+    };
     var lerComIA = function (id) {
       var pdf = pdfPorId[id]; if (!pdf) return;
       updPdf(id, function (x) { return copia(x, { iaLendo: true, iaErro: '' }); });
@@ -747,14 +777,15 @@
       var rd = new FileReader();
       rd.onerror = function () { falha('Erro ao ler o arquivo.'); };
       rd.onload = function () {
-        var b64 = String(rd.result).split(',')[1];
-        var ctl = new AbortController(), alarme = setTimeout(function () { ctl.abort(); }, 30000);
-        fetch(SUPABASE_URL + '/functions/v1/parse-orcamento', { method: 'POST', headers: Object.assign({}, SB, { 'Content-Type': 'application/json' }), body: JSON.stringify({ pdf_base64: b64, filename: pdf.nome }), signal: ctl.signal })
-          .then(function (r) { clearTimeout(alarme); if (!r.ok) throw new Error('O servidor respondeu com erro (' + r.status + '). Tente novamente em instantes.'); return r.json(); })
-          .then(function (data) {
-            if (data.error) throw new Error((data.error && data.error.message) || 'Erro na IA');
-            var txt = (data.content || []).filter(function (b) { return b.type === 'text'; }).map(function (b) { return b.text; }).join('');
-            var parsed = JSON.parse(txt.replace(/```json|```/g, '').trim());
+        var b64 = String(rd.result).split(',')[1], limite = 60;
+        chamarIA('parse-orcamento-v2', b64, pdf.nome, 60000, true)
+          .then(function (r2) { r2.versao = 2; return r2; }, function (e) {
+            if (e && e.name === 'AbortError') throw e;
+            limite = 30;
+            return chamarIA('parse-orcamento', b64, pdf.nome, 30000, false).then(function (r1) { r1.versao = 1; r1.volta = true; return r1; });
+          })
+          .then(function (res) {
+            var data = res.data, parsed = res.parsed;
             var usage = data.usage || {}, inp = usage.input_tokens || 0, out = usage.output_tokens || 0;
             return buscarCotacaoDolarIA().then(function (usd) {
               var custo = ((inp * 3 + out * 15) / 1e6) * usd;
@@ -763,17 +794,22 @@
               try { var txts = []; pdf.paginas.forEach(function (pg) { pg.items.forEach(function (it) { if (String(it.s || '').trim() !== '') txts.push(it.s); }); }); locais = parsearPDFTextoLerIAGlobal(txts) || []; } catch (e) { locais = []; }
               var itens = parsed.itens || [];
               try { itens = CU.mesclar(itens, locais); } catch (e) {}
-              var ls = itens.filter(function (i) { return i && i.descricao; }).map(function (oi, i) {
-                var q = oi.qtd === undefined || oi.qtd === null || oi.qtd === '' ? null : parseNumBR(oi.qtd);
-                return { n: i + 1, pagina: 1, codigo: '', descricao: String(oi.descricao), descricaoOriginal: String(oi.descricao), qtd: (q === null || isNaN(q)) ? null : q, qtdTxt: oi.qtd == null ? '' : String(oi.qtd), unid: oi.unidade ? String(oi.unidade) : '', unitario: parseNumBR(oi.preco), total: null, desconto: 0, contaOk: null, comDesconto: false, avisos: [], origem: 'ia' };
-              });
+              var lei = M.leituraDeIA(parsed, itens);
               updPdf(id, function (x) {
-                var leit = copia(x.leitura, { linhas: ls, layout: 'ia', motivoIA: null, temColunaUnidade: ls.some(function (l) { return !!l.unid; }), somaConfere: null, linhasSemConta: 0 });
-                return copia(x, { leituraGratis: x.leituraGratis || x.leitura, leitura: leit, ia: { custo: custo }, iaLendo: false, iaErro: '', ov: {}, aceitos: {}, confirmados: {}, contas: {} });
+                var leit = copia(x.leitura, lei.patch), forn = x.fornecedor, e0 = x.leitura.emitente || {};
+                // PDF em que o leitor grátis não achou o emitente (ex.: escaneado): usa o que a IA leu e refaz a sugestão do fornecedor
+                if (lei.emitente && (lei.emitente.cnpj || lei.emitente.razao) && !e0.cnpj && !e0.razao) {
+                  leit.emitente = lei.emitente; if (lei.comprador && (lei.comprador.cnpj || lei.comprador.razao)) leit.comprador = lei.comprador;
+                  if (!forn.nome && !forn.ignorado) {
+                    var rec = M.reconhecerFornecedor(lei.emitente, cadRef.current, cnpjRef.current);
+                    forn = copia(forn, { estado: rec.estado, sugestao: rec.sugestao, candidatos: rec.candidatos, motivo: rec.motivo, viaCnpj: rec.viaCnpj, nome: rec.estado === 'reconhecido' ? rec.sugestao : '', escolhido: rec.estado === 'reconhecido' });
+                  }
+                }
+                return copia(x, { fornecedor: forn, leituraGratis: x.leituraGratis || x.leitura, leitura: leit, ia: { custo: custo, versao: lei.versao, volta: !!res.volta }, iaLendo: false, iaErro: '', ov: {}, aceitos: {}, confirmados: {}, contas: {} });
               });
             });
           })
-          .catch(function (e) { clearTimeout(alarme); falha((e && e.name === 'AbortError') ? 'A IA demorou demais para responder (mais de 30s). Tente novamente ou use o leitor grátis.' : 'Erro: ' + ((e && e.message) || 'verifique se a função de IA está ativa no Supabase.')); });
+          .catch(function (e) { falha((e && e.name === 'AbortError') ? 'A IA demorou demais para responder (mais de ' + limite + 's). Tente novamente ou use o leitor grátis.' : 'Erro: ' + ((e && e.message) || 'verifique se a função de IA está ativa no Supabase.')); });
       };
       rd.readAsDataURL(pdf.arquivo);
     };
