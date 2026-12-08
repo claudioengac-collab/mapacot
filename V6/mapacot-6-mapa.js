@@ -632,17 +632,23 @@ var _useState27 = useState(init),
   // tipos para nunca aparecerem como "insumo ensinado" nem como "unidade ensinada".
   var _useStateAprC=useState({}),aprendizadosConta=_slicedToArray(_useStateAprC,2)[0],setAprendizadosConta=_slicedToArray(_useStateAprC,2)[1];
   var PREFIXO_APRENDIZADO_CONTA = "CONTA::";
+  // v18 (Mapa Automático): CNPJ do fornecedor lembrado ("CNPJ::00000000000000" → nome do fornecedor no cadastro).
+  // Mesma tabela, terceiro grupo: guardado com a chave inteira e separado dos outros para nunca aparecer como "insumo ensinado".
+  var _useStateAprN=useState({}),aprendizadosCnpj=_slicedToArray(_useStateAprN,2)[0],setAprendizadosCnpj=_slicedToArray(_useStateAprN,2)[1];
+  var PREFIXO_APRENDIZADO_CNPJ = "CNPJ::";
   useEffect(function(){
     sbBuscarAprendizados().then(function(m){
-      var soInsumo = {}, soUnidade = {}, soConta = {};
+      var soInsumo = {}, soUnidade = {}, soConta = {}, soCnpj = {};
       Object.keys(m||{}).forEach(function(chave){
         if (chave.indexOf(PREFIXO_APRENDIZADO_UNIDADE) === 0) soUnidade[chave.slice(PREFIXO_APRENDIZADO_UNIDADE.length)] = m[chave];
         else if (chave.indexOf(PREFIXO_APRENDIZADO_CONTA) === 0) soConta[chave] = m[chave];
+        else if (chave.indexOf(PREFIXO_APRENDIZADO_CNPJ) === 0) soCnpj[chave] = m[chave];
         else soInsumo[chave] = m[chave];
       });
       setAprendizados(soInsumo);
       setAprendizadosUnidade(soUnidade);
       setAprendizadosConta(soConta);
+      setAprendizadosCnpj(soCnpj);
     });
   },[]);
   var registrarAprendizadoConta = function(fornNome, textoOrcamento, valor){
@@ -690,6 +696,52 @@ var _useState27 = useState(init),
       return ok;
     });
   };
+  // v18 (Mapa Automático): grava a resposta SUBSTITUINDO a anterior do mesmo texto (nunca fica linha duplicada).
+  var registrarAprendizadoUnico = function(textoOriginal, insumoDescricao){
+    var chave = String(textoOriginal||'').trim().toUpperCase();
+    logEventoDiag("ENSINAR SISTEMA (substituir): \"" + chave.slice(0,40) + "\" \u2192 " + insumoDescricao);
+    sbExcluirAprendizado(chave).then(function(){ return sbSalvarAprendizado(textoOriginal, insumoDescricao); }).catch(function(){
+      window.avisarErroSalvamento('Não foi possível salvar o aprendizado. Verifique sua conexão.');
+    });
+    setAprendizados(function(prev){ var n = Object.assign({}, prev); n[chave] = insumoDescricao; return n; });
+  };
+  // v18 (Mapa Automático) — "Desfazer o que foi ensinado": devolve TODAS as respostas que o texto tinha antes (com as datas de antes),
+  // na mesma ordem, para que um texto que tinha duas respostas guardadas volte a ter as duas.
+  var restaurarAprendizadoLista = function(textoOriginal, lista){
+    var chave = String(textoOriginal||'').trim().toUpperCase();
+    if (!chave || !lista || !lista.length) return;
+    logEventoDiag("ENSINAR SISTEMA (restaurar): \"" + chave.slice(0,40) + "\" \u2192 " + lista.length + " resposta(s)");
+    sbExcluirAprendizado(chave).then(function(){
+      return lista.reduce(function(p, a){
+        return p.then(function(){
+          return fetch(SUPABASE_URL + "/rest/v1/insumo_aprendizado", { method: "POST", headers: SB,
+            body: JSON.stringify({ texto_original: chave, insumo_descricao: a.insumo, atualizado_em: a.data || new Date().toISOString() }) })
+            .then(function(r){ if (!r.ok) throw new Error('Erro ao restaurar aprendizado (' + r.status + ')'); });
+        });
+      }, Promise.resolve());
+    }).catch(function(){
+      window.avisarErroSalvamento('Não foi possível devolver as respostas de antes. Verifique sua conexão.');
+    });
+    setAprendizados(function(prev){ var n = Object.assign({}, prev); n[chave] = lista[lista.length - 1].insumo; return n; });
+  };
+  var registrarCnpj = function(cnpj, nomeFornecedor){
+    var chave = PREFIXO_APRENDIZADO_CNPJ + String(cnpj||'').replace(/\D/g, '');
+    if (chave === PREFIXO_APRENDIZADO_CNPJ || !nomeFornecedor) return;
+    logEventoDiag("ENSINAR SISTEMA (CNPJ): " + chave + " \u2192 " + nomeFornecedor);
+    var jaExistia = aprendizadosCnpj[chave] !== undefined;
+    var gravar = function(){ return sbSalvarAprendizado(chave, nomeFornecedor); };
+    (jaExistia ? sbExcluirAprendizado(chave).then(gravar) : gravar()).catch(function(){
+      window.avisarErroSalvamento('Não foi possível salvar o CNPJ do fornecedor. Verifique sua conexão.');
+    });
+    setAprendizadosCnpj(function(prev){ var n = Object.assign({}, prev); n[chave] = nomeFornecedor; return n; });
+  };
+  var esquecerCnpj = function(cnpj){
+    var chave = PREFIXO_APRENDIZADO_CNPJ + String(cnpj||'').replace(/\D/g, '');
+    logEventoDiag("ENSINAR SISTEMA (esquecer CNPJ): " + chave);
+    sbExcluirAprendizado(chave).then(function(ok){
+      if(ok) setAprendizadosCnpj(function(prev){ var n = Object.assign({}, prev); delete n[chave]; return n; });
+    });
+  };
   // v=13 (robô): desfazer o aprendizado de UNIDADE (mesmo caminho do desfazer de insumo, com o prefixo "UNID::")
   var desfazerAprendizadoUnidade = function(textoOriginal){
     var chave = String(textoOriginal||'').trim().toUpperCase();
@@ -703,6 +755,8 @@ var _useState27 = useState(init),
   };
   var _useStateEns=useState(false),showEnsinarSistema=_slicedToArray(_useStateEns,2)[0],setShowEnsinarSistema=_slicedToArray(_useStateEns,2)[1];
   var _useStateAV=useState(false),showAdicionarVarios=_slicedToArray(_useStateAV,2)[0],setShowAdicionarVarios=_slicedToArray(_useStateAV,2)[1];
+  // v18 — MAPA AUTOMÁTICO (lista de materiais + PDFs dos fornecedores → mapa preenchido): janela nova, aditiva. Nada muda nas janelas que já existiam.
+  var _useStateMA=useState(false),showMapaAuto=_slicedToArray(_useStateMA,2)[0],setShowMapaAuto=_slicedToArray(_useStateMA,2)[1];
   // FIX (pedido do Claudio — nome do fornecedor cortado no cabeçalho, ex: "ACREFERRO COMERC...";
   // já que o campo é um input de digitação, HTML não permite input quebrar em várias linhas —
   // essa é uma limitação do próprio navegador, não do código): guarda quais fornecedores estão
@@ -931,6 +985,21 @@ var _useState27 = useState(init),
     }).catch(function () {
       return { ok: false, motivo: 'Não foi possível restaurar agora. Verifique sua conexão e tente de novo.' };
     });
+  };
+  // v18 — MAPA AUTOMÁTICO: grava tudo de uma vez (itens novos, colunas de fornecedor, preços, Detalhe) dentro de UM update().
+  // A conta é feita por funções puras do motor (MapaAutoMotor.aplicarNoMapa); os ids novos são gerados aqui, antes, para o resultado ser sempre o mesmo.
+  var aplicarMapaAuto = function(planoMapa){
+    var ids = { itens: (planoMapa.novosItens||[]).map(function(){ return uid(); }), forn: (planoMapa.fornecedores||[]).map(function(){ return uid(); }) };
+    var r = MapaAutoMotor.aplicarNoMapa(mapaRef.current, planoMapa, ids);
+    try { logEventoDiag("MAPA AUTOMATICO: " + r.resumo.valores + " valor(es) gravado(s), " + r.resumo.itensNovos + " item(ns) novo(s), " + r.resumo.fornCriados + " coluna(s) nova(s)"); } catch (e) {}
+    update(function(prev){ return MapaAutoMotor.aplicarNoMapa(prev, planoMapa, ids).mapa; });
+    return { desfazer: r.desfazer, resumo: r.resumo };
+  };
+  var desfazerMapaAuto = function(d){
+    var r = MapaAutoMotor.desfazerNoMapa(mapaRef.current, d);
+    try { logEventoDiag("MAPA AUTOMATICO: aplicacao desfeita (" + r.desfeitas + " celula(s) voltaram, " + r.mantidas + " mantida(s))"); } catch (e) {}
+    update(function(prev){ return MapaAutoMotor.desfazerNoMapa(prev, d).mapa; });
+    return { desfeitas: r.desfeitas, mantidas: r.mantidas, itensRemovidos: r.itensRemovidos };
   };
   var handleAbrirBackupsMapa = function() {
     setShowBackupsMapa(true);
@@ -2926,6 +2995,7 @@ var _useState27 = useState(init),
           marginTop: 10,
           display: "flex",
           alignItems: "center",
+          flexWrap: "wrap",
           gap: 12
         }
       }, /*#__PURE__*/React.createElement("button", {
@@ -2936,7 +3006,11 @@ var _useState27 = useState(init),
       }), " ADICIONAR ITEM"), /*#__PURE__*/React.createElement("button", {
         onClick: function(){ setShowAdicionarVarios(true); },
         style: _objectSpread(_objectSpread({}, SC.btnAddItem), {}, { background:"#f0a500", color:"#1a2b4a" })
-      }, "🤖 PREENCHER COM O ROBÔ"), /*#__PURE__*/React.createElement("span", {
+      }, "🤖 PREENCHER COM O ROBÔ"), /*#__PURE__*/React.createElement("button", {
+        onClick: function(){ setShowMapaAuto(true); },
+        "data-mapaauto": "abrir",
+        style: _objectSpread(_objectSpread({}, SC.btnAddItem), {}, { background:"#0f2147", color:"#fff" })
+      }, "⚡ MAPA AUTOMÁTICO"), /*#__PURE__*/React.createElement("span", {
         style: {
           fontSize: 13,
           fontWeight: 700,
@@ -3537,7 +3611,7 @@ var _useState27 = useState(init),
       )
     )
   )),
-  showCadEditor && /*#__PURE__*/React.createElement(BancoSobreRobo, { sobre: !!showAdicionarVarios }, /*#__PURE__*/React.createElement(CadastrosModal, {
+  showCadEditor && /*#__PURE__*/React.createElement(BancoSobreRobo, { sobre: !!showAdicionarVarios || !!showMapaAuto }, /*#__PURE__*/React.createElement(CadastrosModal, {
     open: showCadEditor,
     onClose: function onClose() { setShowCadEditor(false); },
     cadastros: cadastros,
@@ -3886,6 +3960,37 @@ var _useState27 = useState(init),
       setShowAdicionarVarios(false);
     },
     onClose: function(){ setShowAdicionarVarios(false); }
+  }),
+  showMapaAuto && /*#__PURE__*/React.createElement(ModalMapaAuto, {
+    mapa: mapa,
+    mapas: mapas,
+    itensTravados: itensAtendidosMap,
+    cadastrosInsumos: cadastros.insumos||[],
+    cadastrosUnidades: cadastros.unidades||[],
+    cadastrosFornecedores: cadastros.fornecedores||[],
+    aprendizados: aprendizados,
+    aprendizadosUnidade: aprendizadosUnidade,
+    aprendizadosConta: aprendizadosConta,
+    memoriaCnpj: aprendizadosCnpj,
+    onRegistrarAprendizado: registrarAprendizado,
+    onRegistrarAprendizadoUnico: registrarAprendizadoUnico,
+    onRestaurarAprendizadoLista: restaurarAprendizadoLista,
+    onRegistrarAprendizadoUnidade: registrarAprendizadoUnidade,
+    onAprendizadoRemovido: desfazerAprendizado,
+    onAprendizadoUnidadeRemovido: desfazerAprendizadoUnidade,
+    onContaSalva: registrarAprendizadoConta,
+    onContaEsquecida: esquecerAprendizadoConta,
+    onCnpjSalvo: registrarCnpj,
+    onCnpjEsquecido: esquecerCnpj,
+    onAbrirCadastros: function(){ setShowCadEditor(true); },
+    bancoAberto: !!showCadEditor,
+    onBackupAntes: function(){ return sbBackupMapa(mapaRef.current.id, mapaRef.current); },
+    onAplicarNoMapa: aplicarMapaAuto,
+    onDesfazerNoMapa: desfazerMapaAuto,
+    onAbrirAlmox: function(){ setAlmoxLote({ foco: null }); },
+    onCriarPedido: function(){ setItensSelecionadosPO([]); setPedidoConfig({}); setPoFinanceiro({}); setShowPedidoModal(true); },
+    onIaUso: function(d){ setIaUsoDia(function(prev){ return { leituras: prev.leituras+1, custo: prev.custo+(d.custo||0) }; }); },
+    onClose: function(){ setShowMapaAuto(false); }
   }),
   showPedidoEdicao && poEmEdicao && /*#__PURE__*/React.createElement(ModalPedidoStep2, {
     mapa: mapa,
