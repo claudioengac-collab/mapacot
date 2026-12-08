@@ -538,6 +538,154 @@ var MapaAutoMotor = (function () {
     var sc = c / Math.max(pa.length, pb.length);
     return sc >= 0.5 ? sc : 0;
   }
+  // ─────────────────────────────────────────────────────────────────
+  // 3b. FASE 4 — CASAR DE FORMA MAIS ESPERTA (SÓ SUGESTÃO: vira CONFIRMAR; nunca CERTO sozinho)
+  //   (a) limpeza do texto do fornecedor: tira referência, C.A., códigos de modelo e separa medidas coladas ("10CMX10MT")
+  //   (b) pelo que o INSUMO DO MAPA exige: marca, cor ou palavra a mais no PDF não atrapalha; palavra do insumo que falta, sim
+  //   (c) pelo "parecido com o que você já ensinou" (o histórico dele faz de dicionário de apelidos)
+  //   Medida/número diferente continua virando MEDIDA DIFERENTE (nunca entra sozinho). Só roda onde o casamento antigo não achou nada.
+  // ─────────────────────────────────────────────────────────────────
+  // Apelidos (só os 100% seguros; o resto o sistema aprende do que ele ensinou). Vale para os dois lados da comparação.
+  var APELIDOS = { CARRO: 'CARRINHO', CARROS: 'CARRINHO', PLUGUE: 'PLUG', PLUGUES: 'PLUG' };
+  function apelido(w) { return Object.prototype.hasOwnProperty.call(APELIDOS, w) ? APELIDOS[w] : w; }
+  var RE_MEDIDA_TOK = /^\d+(?:[.,]\d+)?(?:MM|CM|M|MT|MTS|L|LT|LTS|KG|KGS|G|GR|W|V|A|KW|HP|POL|ML|M2|M3|K|KGF|PSI|BAR|AWG)?$/;
+  var RE_DIMENSAO_TOK = /^\d+(?:[.,]\d+)?[A-Z]{0,3}(?:X\d+(?:[.,]\d+)?[A-Z]{0,3})+$/;   // 19X33, 100X075MM, 150X150X50, 2440X1220, 10CMX10MT
+  // Devolve { texto, tirou:[...] }: o mesmo texto sem referência/código (a medida fica sempre).
+  function limparTextoFornecedor(txt) {
+    var t = maiusc(String(txt == null ? '' : txt));
+    t = t.replace(/(\d(?:[.,]\d+)?[A-Z]{1,3}|["'])\s*X\s*(?=\d)/g, '$1 X ');      // 10CMX10MT → 10CM X 10MT
+    t = t.replace(/([A-Z0-9])-(?=[A-Z0-9])/g, '$1 ');                               // M5801B-220V → M5801B 220V
+    t = t.replace(/(["”″])(?=[A-Z0-9])/g, '$1 ');                                   // 4.1/2"M0901B → 4.1/2" M0901B
+    var tk = t.split(' ').filter(Boolean), out = [], tirou = [];
+    for (var i = 0; i < tk.length; i++) {
+      var w = tk[i], prox = tk[i + 1] || '', ant = tk[i - 1] || '';
+      if (/^(REF|COD|CODIGO|MOD|MODELO|SKU)\.?:?$/.test(w)) { tirou.push(w + (/\d/.test(prox) ? ' ' + prox : '')); if (/\d/.test(prox)) i++; continue; }
+      if (/^(REF|COD|MOD)\.?:?[A-Z0-9\/]*\d/.test(w)) { tirou.push(w); continue; }
+      if (/^C\.?A\.?:?$/.test(w) && /^\d[\d.]{2,}$/.test(prox)) { tirou.push(w + ' ' + prox); i++; continue; }
+      if (/^\d{3,}[\/]\d+$/.test(w)) { tirou.push(w); continue; }                    // 43301/012
+      if (/^\d{4,}$/.test(w) && ant !== 'X' && prox !== 'X') { tirou.push(w); continue; } // 62540, 57402155
+      if (/^[A-Z0-9]{4,}$/.test(w) && /[A-Z]/.test(w) && /\d/.test(w) && !RE_MEDIDA_TOK.test(w) && !RE_DIMENSAO_TOK.test(w) && !/^\d+[A-Z]{1,3}$/.test(w) && !/^[A-Z]\d{1,2}$/.test(w)) { tirou.push(w); continue; } // DHP485RF1J, F1730
+      out.push(w);
+    }
+    return { texto: out.join(' '), tirou: tirou };
+  }
+  function abreviacoesDe(txt) { // palavras escritas abreviadas com ponto ("ESMERILH.", "CORR."): podem ser o começo de uma palavra do insumo
+    var r = {}, m, re = /(^|[^A-Z])([A-Z]{3,})\.(?=[A-Z\s]|$)/g, t = maiusc(String(txt == null ? '' : txt));
+    while ((m = re.exec(t))) r[m[2]] = 1;
+    return r;
+  }
+  function pecasDe(txt, comLimpeza) {
+    var R = Robo(); var lim = comLimpeza ? limparTextoFornecedor(txt) : { texto: maiusc(txt), tirou: [] };
+    var tk = R.tokensDe(lim.texto), sig = [], vistos = {};
+    tk.sig.forEach(function (w) { var c = apelido(w); if (!vistos[c]) { vistos[c] = 1; sig.push(c); } });
+    return { sig: sig, nums: tk.nums, tirou: lim.tirou, abrev: abreviacoesDe(txt), seq: tk.seq, limpo: lim.texto };
+  }
+  function levCurto(a, b) { // distância de edição 0 ou 1 (ou 2 = "longe")
+    if (a === b) return 0; var la = a.length, lb = b.length; if (Math.abs(la - lb) > 1) return 2;
+    var i = 0; while (i < la && i < lb && a.charAt(i) === b.charAt(i)) i++;
+    if (la === lb) return a.slice(i + 1) === b.slice(i + 1) ? 1 : 2;
+    return (la > lb ? a.slice(i + 1) === b.slice(i) : b.slice(i + 1) === a.slice(i)) ? 1 : 2;
+  }
+  function palavraIgual(t, u, abrev) { // t = palavra do insumo; u = palavra do PDF
+    if (t === u) return true;
+    if (abrev && abrev[u] && t.length > u.length && t.indexOf(u) === 0) return true;
+    if (t.length >= 6 && u.length >= 6 && levCurto(t, u) <= 1) return true;
+    return false;
+  }
+  // Quanto da EXIGÊNCIA do insumo está no texto do PDF. null = não serve.
+  function coberturaDoInsumo(L, I) {
+    var n = I.sig.length; if (!n) return null;
+    var ok = [], i, j;
+    for (i = 0; i < n; i++) { ok[i] = false; for (j = 0; j < L.sig.length && !ok[i]; j++) ok[i] = palavraIgual(I.sig[i], L.sig[j], L.abrev); }
+    for (i = 0; i + 1 < n; i++) { // "EXTRAFORT" no PDF = "EXTRA FORTE" no insumo
+      if (ok[i] || ok[i + 1]) continue;
+      var junto = I.sig[i] + I.sig[i + 1];
+      for (j = 0; j < L.sig.length; j++) { if (L.sig[j].length >= 7 && levCurto(L.sig[j], junto) <= 1) { ok[i] = ok[i + 1] = true; break; } }
+    }
+    var w = 0, wt = 0, miss = [], casadas = [];
+    for (i = 0; i < n; i++) { var peso = i === 0 ? 2 : 1; wt += peso; if (ok[i]) { w += peso; casadas.push(I.sig[i]); } else miss.push(I.sig[i]); }
+    var permite = n <= 3 ? 0 : (n <= 5 ? 1 : 2);
+    if (!ok[0] || miss.length > permite) return null;
+    var faltantes = I.nums.filter(function (m) { return !L.nums.some(function (q) { return numIgualAprox(q, m); }); });
+    var extrasPdf = L.nums.filter(function (q) { return !I.nums.some(function (m) { return numIgualAprox(q, m); }); });
+    var score = (w + 1.5 * (I.nums.length - faltantes.length)) / (wt + 1.5 * I.nums.length) - 0.05 * miss.length;
+    var sobras = L.sig.filter(function (u) { return !I.sig.some(function (t) { return palavraIgual(t, u, L.abrev); }); });
+    return { score: score, faltam: miss, faltantes: faltantes, extrasPdf: extrasPdf, sobras: sobras, casadas: casadas };
+  }
+  function textoPorque(L, cob) {
+    var p = 'Casei pelo que o insumo pede';
+    var ign = (L.tirou || []).concat((cob && cob.sobras || []).slice(0, 4));
+    if (ign.length) p += '; ignorei no PDF: ' + ign.slice(0, 5).join(', ');
+    if (cob && cob.faltam && cob.faltam.length) p += '; não achei no PDF: ' + cob.faltam.join(', ');
+    if (cob && cob.faltantes && cob.faltantes.length && !(cob.extrasPdf && cob.extrasPdf.length)) p += '; o PDF não diz a medida (' + cob.faltantes.join(', ') + ')';
+    return p + '.';
+  }
+  // Parecido com algo que ele já ensinou: histórico { texto → insumo } só dos insumos que estão no mapa
+  function vizinhoEnsinado(L, hist) {
+    var porIns = {}, i;
+    for (i = 0; i < hist.length; i++) {
+      var H = hist[i], A = L.sig, B = H.p.sig; if (!A.length || !B.length) continue;
+      var c = 0; A.forEach(function (w) { if (B.indexOf(w) >= 0) c++; });
+      if (!c || A[0] !== B[0] && B.indexOf(A[0]) < 0) continue;              // a palavra-cabeça tem que aparecer
+      var sim = 2 * c / (A.length + B.length);
+      if (!porIns[H.insumo] || porIns[H.insumo].sim < sim) porIns[H.insumo] = { insumo: H.insumo, sim: sim, texto: H.texto };
+    }
+    var lista = Object.keys(porIns).map(function (k) { return porIns[k]; }).sort(function (a, b) { return b.sim - a.sim; });
+    if (!lista.length || lista[0].sim < 0.6) return null;
+    if (lista[1] && lista[1].sim >= lista[0].sim - 0.12) return null;         // dois insumos parecidos: não adivinha
+    return lista[0];
+  }
+  // 2ª passada de Fase 4: só linhas e insumos que o casamento antigo deixou sem par. Escreve em out[] (via 'provavel'/'medida').
+  function casarMaisEsperto(linhasPdf, rows, aprendizados, out) {
+    var R = Robo(); if (!R || !rows.length) return;
+    var livres = [], rowsLivres = [], i;
+    var ocupadas = {}; out.forEach(function (o) { if (o.rowId) ocupadas[o.rowId] = 1; });
+    out.forEach(function (o, k) { if (!o.rowId && !o.perdeu) livres.push(k); });
+    rows.forEach(function (r) { if (!ocupadas[r.id]) rowsLivres.push(r); });
+    if (!livres.length || !rowsLivres.length) return;
+    var itens = rowsLivres.map(function (r) { return { row: r, p: pecasDe(r.nome, false) }; });
+    // histórico ensinado que aponta para insumos que estão (livres) no mapa
+    var nomeLivre = {}; rowsLivres.forEach(function (r) { nomeLivre[r.nome] = r; });
+    var hist = [];
+    Object.keys(aprendizados || {}).forEach(function (k) {
+      var ins = aprendizados[k]; if (typeof ins !== 'string' || !nomeLivre[ins] || String(k).indexOf('::') >= 0) return;
+      hist.push({ texto: k, insumo: ins, p: pecasDe(k, true) });
+    });
+    var prop = []; // { k, row, score, tipo, porque, origem }
+    livres.forEach(function (k) {
+      var desc = linhasPdf[k].descricao, L = pecasDe(desc, true);
+      if (!L.sig.length) return;
+      var cands = [];
+      itens.forEach(function (it) { var cb = coberturaDoInsumo(L, it.p); if (cb) cands.push({ row: it.row, cb: cb }); });
+      cands.sort(function (a, b) { return b.cb.score - a.cb.score; });
+      var esc = null;
+      if (cands.length) {
+        var emp = cands.filter(function (c) { return c.cb.score >= cands[0].cb.score - 0.08; });
+        if (emp.length === 1) esc = emp[0];
+        else { // empate: ganha o insumo mais específico (o que casou todas as palavras do outro e mais alguma); senão é ambíguo
+          var esp = emp.filter(function (c) { return emp.every(function (d) { return d === c || (c.cb.casadas.length > d.cb.casadas.length && d.cb.casadas.every(function (t) { return c.cb.casadas.indexOf(t) >= 0; })); }); });
+          if (esp.length === 1) esc = esp[0];
+        }
+      }
+      if (esc && esc.cb.score >= 0.55) {
+        prop.push({ k: k, row: esc.row, score: esc.cb.score, origem: 'limpeza', porque: textoPorque(L, esc.cb), limpo: L.limpo });
+        return;
+      }
+      if (cands.length) return;                                                  // havia candidatos mas ambíguos/fracos: não adivinha
+      var viz = hist.length ? vizinhoEnsinado(L, hist) : null;
+      if (viz) prop.push({ k: k, row: nomeLivre[viz.insumo], score: viz.sim * 0.9, origem: 'parecido', porque: 'Parecido com “' + viz.texto + '”, que você já ensinou.', limpo: L.limpo });
+    });
+    prop.sort(function (a, b) { return b.score - a.score; });
+    var linhaUsada = {}, rowUsada = {};
+    prop.forEach(function (p) {
+      if (linhaUsada[p.k] || rowUsada[p.row.id]) return;
+      linhaUsada[p.k] = 1; rowUsada[p.row.id] = 1;
+      var o = out[p.k]; o.rowId = p.row.id; o.via = 'provavel'; o.score = p.score; o.forte = false; o.origem = p.origem; o.porque = p.porque;
+      var md = medidaDiferente(p.limpo, p.row.nome);                              // com o texto LIMPO: código não vira "medida diferente"
+      if (md) { o.via = 'medida'; o.medida = md; }
+    });
+  }
+
   // Linhas do PDF × linhas (insumos) da grade. rows: [{id, nome}]. Devolve, por linha do PDF:
   // { linhaIdx, rowId|null, via: 'ensinado'|'igual'|'provavel'|'varios'|'medida'|'nenhum', candidatosRows:[rowId...], score }
   function casarLinhasDoPdf(linhasPdf, rows, aprendizados) {
@@ -576,6 +724,8 @@ var MapaAutoMotor = (function () {
       if (!a || ordem[o.via] < ordem[a.via] || (ordem[o.via] === ordem[a.via] && o.score > a.score)) porRow[o.rowId] = o;
     });
     out.forEach(function (o) { if (o.rowId && porRow[o.rowId] !== o) { o.perdeu = o.rowId; o.rowId = null; o.via = 'nenhum'; } });
+    // Fase 4: linhas e insumos que o casamento antigo deixou sem par (sempre para confirmar)
+    if (R && ctx && nomes.length) casarMaisEsperto(linhasPdf, rows, aprendizados, out);
     // 2ª passada (só palpite, SEMPRE para confirmar): insumo ainda sem linha recebe a linha livre mais parecida pelo
     // mesmo placar do "Ler com IA" (palavras em comum, limiar 0,35). Nunca vira CERTO.
     if (typeof wordScore === 'function') {
@@ -681,7 +831,7 @@ var MapaAutoMotor = (function () {
   }
 
   function montarCelula(S, pdf, row, l, a, escolhido) {
-    var cu = CU(), via = a.via, c = { rowId: row.id, pdfId: pdf.id, linhaIdx: a.linhaIdx, linha: l, via: via, usar: false, acoes: [], sub: '', estado: 'v', chip: 'CERTO', motivo: via };
+    var cu = CU(), via = a.via, c = { rowId: row.id, pdfId: pdf.id, linhaIdx: a.linhaIdx, linha: l, via: via, usar: false, acoes: [], sub: '', estado: 'v', chip: 'CERTO', motivo: via, origem: a.origem || null };
     var fornNome = pdf.fornecedor && pdf.fornecedor.nome || '';
     var precoPdf = precoLiquido(l); c.precoPdf = precoPdf; c.precoFinal = precoPdf;
     var temUn = !!(pdf.leitura && pdf.leitura.temColunaUnidade);
@@ -703,7 +853,7 @@ var MapaAutoMotor = (function () {
       if (md || via === 'medida') {
         c.medida = md;
         c.motivo = 'medida';
-        c.sub = (md ? medidaTxt(md) : 'Medida diferente.') + (dataAnt ? ' Você aceitou isso antes em ' + dataCurta(dataAnt) + '.' : '');
+        c.sub = (md ? medidaTxt(md) : 'Medida diferente.') + (dataAnt ? ' Você aceitou isso antes em ' + dataCurta(dataAnt) + '.' : '') + (a.porque ? ' ' + a.porque : '');
         if (!aceito) { c.estado = 'r'; c.chip = 'MEDIDA DIFERENTE'; c.acoes.push({ id: 'aceitar', rot: 'Aceitar mesmo assim' }); return c; }
         c.aceita = true;
       }
@@ -715,7 +865,7 @@ var MapaAutoMotor = (function () {
     var precisaConfirmar = null;
     if (!confirmado) {
       if (dup) { precisaConfirmar = 'duas_respostas'; c.sub = 'Duas respostas guardadas: ' + dup.map(function (d) { return '“' + d.insumo + '”' + (d.data ? ' (' + dataCurta(d.data) + ')' : ''); }).join(' e ') + '.'; }
-      else if (via === 'provavel' || via === 'palpite' || via === 'varios') { precisaConfirmar = via; c.sub = via === 'varios' ? 'Mais de um insumo parecido: confirme este ou troque.' : 'O sistema acha que esta linha é deste insumo. Confirme ou troque.'; }
+      else if (via === 'provavel' || via === 'palpite' || via === 'varios') { precisaConfirmar = via; c.sub = via === 'varios' ? 'Mais de um insumo parecido: confirme este ou troque.' : 'O sistema acha que esta linha é deste insumo. Confirme ou troque.' + (a.porque ? ' ' + a.porque : ''); }
       else if (l.comDesconto) { precisaConfirmar = 'desconto'; c.sub = 'O PDF traz desconto nesta linha: o valor proposto é o líquido (total ÷ quantidade).'; }
     }
     if (precisaConfirmar) {
@@ -897,13 +1047,84 @@ var MapaAutoMotor = (function () {
     return { mapa: Object.assign({}, m, { itens: itens, fornecedores: forns, precos: precos, precosBase: base, percentuais: perc, detalhes: det, detalhesOrc: orc }), desfeitas: desfeitas, mantidas: mantidas, itensRemovidos: itensRemovidos, itensMantidos: itensMantidos };
   }
 
+  // ─────────────────────────────────────────────────────────────────
+  // FASE 5 — RODAPÉ PELO CADASTRO (botão separado, depois de fornecedores e valores)
+  //   Mexe SÓ em CONTATO e CONDIÇÕES DE PAGAMENTO. NUNCA sobrescreve campo já preenchido.
+  //   Cadastro com 1 só opção → preenche; com várias → ele escolhe; nada é gravado antes de APLICAR RODAPÉ.
+  //   O valor é COPIADO para o mapa (não fica ligado ao cadastro), igual ao Contato que já se preenche ao escolher o fornecedor.
+  // ─────────────────────────────────────────────────────────────────
+  var CAMPOS_RODAPE = [
+    { campo: 'contato', rotulo: 'CONTATO', cad: 'fornecedorVendedor', max: 1000 },
+    { campo: 'condicoesPagamento', rotulo: 'CONDIÇÕES DE PAGAMENTO', cad: 'fornecedorFormasPagamento', max: 200 }
+  ];
+  // mesma chave que o mapa usa para achar vendedores/formas de pagamento do fornecedor: normalize() = trim + maiúsculas (com acento)
+  function chaveFornRodape(nome) { return (typeof normalize === 'function') ? normalize(nome) : String(nome == null ? '' : nome).trim().toUpperCase(); }
+  function opcoesRodape(valor) { // aceita lista, texto ou nada; tira vazios e repetidos (sem diferenciar maiúscula/espaços)
+    var arr = Array.isArray(valor) ? valor : (valor ? [valor] : []), vistos = {}, out = [];
+    arr.forEach(function (x) { var t = String(x == null ? '' : x).trim(), k = t.toUpperCase().replace(/\s+/g, ' '); if (t && !vistos[k]) { vistos[k] = 1; out.push(t); } });
+    return out;
+  }
+  function campoRodape(campo) { return CAMPOS_RODAPE.filter(function (c) { return c.campo === campo; })[0] || null; }
+  // Mostra, por fornecedor com nome e por campo, o que o cadastro permite fazer. estado: preenchido | unico | escolher | sem_cadastro | longo
+  function planoRodape(m, cad) {
+    cad = cad || {}; var rod = (m && m.rodape) || {}, fornecedores = [];
+    var resumo = { preenchidos: 0, unicos: 0, escolher: 0, semCadastro: 0, longos: 0 };
+    ((m && m.fornecedores) || []).forEach(function (f) {
+      if (!f || f.excluido || vazioTxt(f.nome)) return;
+      var campos = CAMPOS_RODAPE.map(function (c) {
+        var bruto = (rod[f.id] || {})[c.campo], atual = vazioTxt(bruto) ? '' : String(bruto).trim();
+        var todas = opcoesRodape((cad[c.cad] || {})[chaveFornRodape(f.nome)]);
+        var cabem = todas.filter(function (o) { return o.length <= c.max; });
+        var r = { campo: c.campo, rotulo: c.rotulo, estado: '', atual: atual, opcoes: cabem, valor: null, longas: todas.length - cabem.length };
+        if (atual) r.estado = 'preenchido';
+        else if (!todas.length) r.estado = 'sem_cadastro';
+        else if (!cabem.length) r.estado = 'longo';
+        else if (todas.length === 1) { r.estado = 'unico'; r.valor = cabem[0]; }
+        else r.estado = 'escolher';
+        resumo[{ preenchido: 'preenchidos', unico: 'unicos', escolher: 'escolher', sem_cadastro: 'semCadastro', longo: 'longos' }[r.estado]]++;
+        return r;
+      });
+      fornecedores.push({ fornId: f.id, nome: f.nome, campos: campos });
+    });
+    return { fornecedores: fornecedores, resumo: resumo };
+  }
+  // escolhas: [{ fornId, campo, valor }]. Só grava onde o campo AINDA está vazio; o resto é pulado e explicado.
+  function aplicarRodape(m, escolhas) {
+    var rod = Object.assign({}, (m && m.rodape) || {}), feitos = [], pulados = [];
+    var forns = {}; ((m && m.fornecedores) || []).forEach(function (f) { if (f && !f.excluido) forns[f.id] = f; });
+    var rodOriginal = (m && m.rodape) || {};
+    (Array.isArray(escolhas) ? escolhas : []).forEach(function (e) {
+      var c = e && campoRodape(e.campo), f = e && forns[e.fornId];
+      var valor = e && e.valor != null ? String(e.valor).trim() : '';
+      if (!c || !f || !valor) { pulados.push({ fornId: e && e.fornId, campo: e && e.campo, motivo: 'invalido' }); return; }
+      if (valor.length > c.max) { pulados.push({ fornId: e.fornId, campo: e.campo, motivo: 'longo' }); return; }
+      var obj = rod[e.fornId], atual = obj ? obj[c.campo] : undefined;
+      if (!vazioTxt(atual)) { pulados.push({ fornId: e.fornId, campo: e.campo, motivo: 'ja_preenchido' }); return; }
+      feitos.push({ fornId: e.fornId, campo: e.campo, antes: atual, objExistia: !!rodOriginal[e.fornId], escrito: valor });
+      var novoObj = Object.assign({}, obj || {}); novoObj[c.campo] = valor; rod[e.fornId] = novoObj;
+    });
+    return { mapa: Object.assign({}, m, { rodape: rod }), desfazer: { campos: feitos }, resumo: { gravados: feitos.length, pulados: pulados } };
+  }
+  // Desfaz SÓ o que o rodapé escreveu e que ainda está como ele escreveu. Se ele editou depois, fica como está.
+  function desfazerRodape(m, d) {
+    var rod = Object.assign({}, (m && m.rodape) || {}), desfeitos = 0, mantidos = 0;
+    ((d && d.campos) || []).forEach(function (x) {
+      var obj = rod[x.fornId]; if (!obj || String(obj[x.campo] == null ? '' : obj[x.campo]).trim() !== x.escrito) { mantidos++; return; }
+      var n = Object.assign({}, obj);
+      if (x.antes === undefined) delete n[x.campo]; else n[x.campo] = x.antes;
+      if (!x.objExistia && !Object.keys(n).length) delete rod[x.fornId]; else rod[x.fornId] = n;
+      desfeitos++;
+    });
+    return { mapa: Object.assign({}, m, { rodape: rod }), desfeitos: desfeitos, mantidos: mantidos };
+  }
+
   return {
     // fornecedor
     reconhecerFornecedor: reconhecerFornecedor, buscarFornecedores: buscarFornecedores, tokensForn: tokensForn, pontuarForn: pontuarForn, chaveCnpj: chaveCnpj,
     // grade e aplicação
-    grade: grade, planoAplicacao: planoAplicacao, revisarAprendidos: revisarAprendidos, aplicarNoMapa: aplicarNoMapa, desfazerNoMapa: desfazerNoMapa, fmtPrecoMapa: fmtPrecoMapa, fmtMoeda: fmtMoeda,
+    grade: grade, planoAplicacao: planoAplicacao, revisarAprendidos: revisarAprendidos, aplicarNoMapa: aplicarNoMapa, desfazerNoMapa: desfazerNoMapa, planoRodape: planoRodape, aplicarRodape: aplicarRodape, desfazerRodape: desfazerRodape, CAMPOS_RODAPE: CAMPOS_RODAPE, fmtPrecoMapa: fmtPrecoMapa, fmtMoeda: fmtMoeda,
     // casamento
-    casarLinhasDoPdf: casarLinhasDoPdf, medidaDiferente: medidaDiferente, conflitoAprendido: conflitoAprendido, dataCurta: dataCurta, dataDoAprendido: dataDoAprendido, chaveTexto: chaveTexto,
+    casarLinhasDoPdf: casarLinhasDoPdf, limparTextoFornecedor: limparTextoFornecedor, medidaDiferente: medidaDiferente, conflitoAprendido: conflitoAprendido, dataCurta: dataCurta, dataDoAprendido: dataDoAprendido, chaveTexto: chaveTexto,
     // leitor
     lerPDF: lerPDF, agruparLinhas: agruparLinhas, conferirConta: conferirConta, leituraDeIA: leituraDeIA, numIA: numIA,
     papelDoCabecalho: papelDoCabecalho, numeroBR: numeroBR, ehNumeroBR: ehNumeroBR,

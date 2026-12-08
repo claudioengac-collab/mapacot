@@ -1001,6 +1001,19 @@ var _useState27 = useState(init),
     update(function(prev){ return MapaAutoMotor.desfazerNoMapa(prev, d).mapa; });
     return { desfeitas: r.desfeitas, mantidas: r.mantidas, itensRemovidos: r.itensRemovidos };
   };
+  // v33 — FASE 5 (rodapé pelo cadastro): só CONTATO e CONDIÇÕES DE PAGAMENTO, só onde está vazio. Funções puras do motor; aqui só grava no mapa.
+  var aplicarRodapeAuto = function(escolhas){
+    var r = MapaAutoMotor.aplicarRodape(mapaRef.current, escolhas);
+    try { logEventoDiag("MAPA AUTOMATICO: rodape preenchido pelo cadastro (" + r.resumo.gravados + " campo(s), " + r.resumo.pulados.length + " pulado(s))"); } catch (e) {}
+    update(function(prev){ return MapaAutoMotor.aplicarRodape(prev, escolhas).mapa; });
+    return { desfazer: r.desfazer, resumo: r.resumo };
+  };
+  var desfazerRodapeAuto = function(d){
+    var r = MapaAutoMotor.desfazerRodape(mapaRef.current, d);
+    try { logEventoDiag("MAPA AUTOMATICO: rodape desfeito (" + r.desfeitos + " campo(s) voltaram, " + r.mantidos + " mantido(s))"); } catch (e) {}
+    update(function(prev){ return MapaAutoMotor.desfazerRodape(prev, d).mapa; });
+    return { desfeitos: r.desfeitos, mantidos: r.mantidos };
+  };
   var handleAbrirBackupsMapa = function() {
     setShowBackupsMapa(true);
     setResultadoRestauracaoMapa(null);
@@ -3987,6 +4000,9 @@ var _useState27 = useState(init),
     onBackupAntes: function(){ return sbBackupMapa(mapaRef.current.id, mapaRef.current); },
     onAplicarNoMapa: aplicarMapaAuto,
     onDesfazerNoMapa: desfazerMapaAuto,
+    cadastrosRodape: { fornecedorVendedor: cadastros.fornecedorVendedor||{}, fornecedorFormasPagamento: cadastros.fornecedorFormasPagamento||{} },
+    onAplicarRodape: aplicarRodapeAuto,
+    onDesfazerRodape: desfazerRodapeAuto,
     onAbrirAlmox: function(){ setAlmoxLote({ foco: null }); },
     onCriarPedido: function(){ setItensSelecionadosPO([]); setPedidoConfig({}); setPoFinanceiro({}); setShowPedidoModal(true); },
     onIaUso: function(d){ setIaUsoDia(function(prev){ return { leituras: prev.leituras+1, custo: prev.custo+(d.custo||0) }; }); },

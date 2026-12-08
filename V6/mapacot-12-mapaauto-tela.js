@@ -62,6 +62,11 @@
     '.ma-resumo{display:flex;gap:10px;flex-wrap:wrap}',
     '.ma-card{border:1px solid #d9dfeb;border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:10px;min-width:0}',
     '.ma-card-t{display:flex;gap:10px;align-items:center;flex-wrap:wrap}',
+    '.ma-rod-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}',
+    '.ma-rod-cel{display:flex;flex-direction:column;gap:6px;min-width:0;border:1px solid #e3e8f2;border-radius:8px;padding:10px;overflow-wrap:anywhere}',
+    '.ma-rod-op{display:flex;gap:8px;align-items:center;font-size:14px;cursor:pointer;overflow-wrap:anywhere;min-height:40px}',
+    '.ma-rod-op input{flex:0 0 auto;width:22px;height:22px;margin:0}',
+    '@media (max-width:640px){.ma-rod-grid{grid-template-columns:minmax(0,1fr)}}',
     '.ma-card-t b{flex:1 1 200px;min-width:0;font-size:15px;overflow-wrap:anywhere}',
     '.ma-kv{display:grid;grid-template-columns:130px minmax(0,1fr);gap:4px 12px;font-size:13px}',
     '.ma-kv dt{color:#5b6579;font-weight:700}',
@@ -596,8 +601,55 @@
       h('div', { className: 'ma-acoes' }, btn('Desfazer esta aplicação', p.onDesfazerAplicacao, { disabled: f.desfeito, attrs: { 'data-ma': 'desfazer-aplicacao' } }), btn('Desfazer o que foi ensinado', p.onDesfazerEnsino, { disabled: f.ensinoDesfeito || !f.aprendidos, attrs: { 'data-ma': 'desfazer-ensino' } })),
       h('div', { className: 'ma-sec-t' }, 'O QUE FAZER AGORA, NESTA ORDEM (CADA PASSO É OPCIONAL)'),
       h('div', { className: 'ma-card' }, h('div', { className: 'ma-card-t' }, chip('az', '1'), h('b', null, 'Conferir o mapa')), h('div', { className: 'ma-nota' }, 'Abra o mapa e confira os valores. Qualquer célula continua editável do jeito de sempre.'), h('div', { className: 'ma-acoes' }, btn('Abrir o mapa', p.onFechar, { cls: 'p', attrs: { 'data-ma': 'abrir-mapa' } }))),
-      h('div', { className: 'ma-card' }, h('div', { className: 'ma-card-t' }, chip('az', '2'), h('b', null, 'Transferir do almoxarifado'), chip('s', 'SÓ SE HOUVER')), h('div', { className: 'ma-nota' }, 'Abre a mesma janela de transferência do mapa (a do ícone de caixa de cada item). Você marca o que sai do almoxarifado e a quantidade, e o sistema grava tudo de uma vez. O robô não sabe o que existe no almoxarifado e nunca grava retirada sozinho: a escolha é sempre sua.'), h('div', { className: 'ma-acoes' }, btn('Transferir do almoxarifado', p.onAlmox, { attrs: { 'data-ma': 'abrir-almox' } }), btn(f.semAlmox ? '✓ Sem transferência' : 'Não há nada para transferir', p.onSemAlmox, { attrs: { 'data-ma': 'sem-almox' } }))),
-      h('div', { className: 'ma-card' }, h('div', { className: 'ma-card-t' }, chip('az', '3'), h('b', null, 'Criar o pedido de compra')), h('div', { className: 'ma-nota' }, 'Abre o Criar Pedido do mapa. Ele já considera o que saiu do almoxarifado: só entra no pedido o que ainda falta, e item totalmente atendido não pode ser pedido. Por isso transferir antes do pedido é a ordem certa. Uma linha 100% atendida fica trancada no mapa; para destravar, estorne a retirada no histórico do item.'), h('div', { className: 'ma-acoes' }, btn('Criar Pedido', p.onPedido, { attrs: { 'data-ma': 'criar-pedido' } }))));
+      p.rodape ? h(CartaoRodape, p.rodape) : null,
+      h('div', { className: 'ma-card' }, h('div', { className: 'ma-card-t' }, chip('az', p.rodape ? '3' : '2'), h('b', null, 'Transferir do almoxarifado'), chip('s', 'SÓ SE HOUVER')), h('div', { className: 'ma-nota' }, 'Abre a mesma janela de transferência do mapa (a do ícone de caixa de cada item). Você marca o que sai do almoxarifado e a quantidade, e o sistema grava tudo de uma vez. O robô não sabe o que existe no almoxarifado e nunca grava retirada sozinho: a escolha é sempre sua.'), h('div', { className: 'ma-acoes' }, btn('Transferir do almoxarifado', p.onAlmox, { attrs: { 'data-ma': 'abrir-almox' } }), btn(f.semAlmox ? '✓ Sem transferência' : 'Não há nada para transferir', p.onSemAlmox, { attrs: { 'data-ma': 'sem-almox' } }))),
+      h('div', { className: 'ma-card' }, h('div', { className: 'ma-card-t' }, chip('az', p.rodape ? '4' : '3'), h('b', null, 'Criar o pedido de compra')), h('div', { className: 'ma-nota' }, 'Abre o Criar Pedido do mapa. Ele já considera o que saiu do almoxarifado: só entra no pedido o que ainda falta, e item totalmente atendido não pode ser pedido. Por isso transferir antes do pedido é a ordem certa. Uma linha 100% atendida fica trancada no mapa; para destravar, estorne a retirada no histórico do item.'), h('div', { className: 'ma-acoes' }, btn('Criar Pedido', p.onPedido, { attrs: { 'data-ma': 'criar-pedido' } }))));
+  }
+
+  // ═════════════════════════ FASE 5 — RODAPÉ PELO CADASTRO ═════════════════════════
+  // Botão separado, depois de fornecedores e valores. Só CONTATO e CONDIÇÕES DE PAGAMENTO; nunca sobrescreve campo preenchido.
+  function CartaoRodape(p) {
+    var r = p.plano.resumo, n = p.plano.fornecedores.length, f = p.feito;
+    return h('div', { className: 'ma-card', 'data-ma': 'cartao-rodape' },
+      h('div', { className: 'ma-card-t' }, chip('az', '2'), h('b', null, 'Preencher o rodapé pelo cadastro'), chip('s', 'OPCIONAL')),
+      h('div', { className: 'ma-nota' }, 'Copia do cadastro de cada fornecedor o CONTATO (vendedor) e as CONDIÇÕES DE PAGAMENTO, só onde o campo do mapa está vazio. O que você já escreveu nunca é trocado. Se o fornecedor tem mais de uma opção no cadastro, você escolhe.'),
+      !n ? h('div', { className: 'ma-info', 'data-ma': 'rodape-sem-forn' }, 'Nenhum fornecedor com nome neste mapa.')
+        : h('div', { className: 'ma-resumo', 'data-ma': 'rodape-resumo' },
+          r.unicos ? chip('v', plural(r.unicos, 'campo com opção única', 'campos com opção única')) : null,
+          r.escolher ? chip('a', plural(r.escolher, 'campo para você escolher', 'campos para você escolher')) : null,
+          r.preenchidos ? chip('s', plural(r.preenchidos, 'campo já preenchido', 'campos já preenchidos')) : null,
+          r.semCadastro ? chip('s', plural(r.semCadastro, 'campo sem cadastro', 'campos sem cadastro')) : null),
+      f ? h('div', { className: 'ma-info', 'data-ma': 'rodape-msg' }, f.msg) : null,
+      h('div', { className: 'ma-acoes' },
+        btn(f && !f.desfeito ? 'Conferir ou preencher mais' : 'Preencher o rodapé', p.onAbrir, { disabled: !n || (!r.unicos && !r.escolher), cls: f ? '' : 'p', attrs: { 'data-ma': 'rodape-abrir' } }),
+        f && !f.desfeito ? btn('Desfazer o rodapé', p.onDesfazer, { attrs: { 'data-ma': 'rodape-desfazer' } }) : null));
+  }
+  function CelulaRodape(p) {
+    var c = p.campo, chave = p.fornId + '|' + c.campo, sel = p.escolhas[chave];
+    var cab = h('div', { className: 'ma-kv-t' }, h('b', null, c.rotulo));
+    if (c.estado === 'preenchido') return h('div', { className: 'ma-rod-cel', 'data-ma-rodape': chave, 'data-estado': 'preenchido' }, cab, chip('s', 'JÁ PREENCHIDO'), h('div', { className: 'ma-nota' }, c.atual));
+    if (c.estado === 'sem_cadastro') return h('div', { className: 'ma-rod-cel', 'data-ma-rodape': chave, 'data-estado': 'sem_cadastro' }, cab, chip('s', 'SEM CADASTRO'), h('div', { className: 'ma-nota' }, c.campo === 'contato' ? 'Este fornecedor não tem vendedor cadastrado.' : 'Este fornecedor não tem forma de pagamento cadastrada.'));
+    if (c.estado === 'longo') return h('div', { className: 'ma-rod-cel', 'data-ma-rodape': chave, 'data-estado': 'longo' }, cab, chip('r', 'TEXTO MAIOR QUE O CAMPO'), h('div', { className: 'ma-nota' }, 'O cadastro tem um texto maior do que cabe neste campo do mapa. Preencha à mão no mapa.'));
+    if (c.estado === 'unico') return h('label', { className: 'ma-rod-cel', 'data-ma-rodape': chave, 'data-estado': 'unico' }, cab, chip('v', 'OPÇÃO ÚNICA'),
+      h('span', { className: 'ma-rod-op' }, h('input', { type: 'checkbox', checked: sel !== null, onChange: function (e) { p.onEscolher(chave, e.target.checked ? c.valor : null); }, 'data-ma': 'rodape-usar' }), ' ', c.valor));
+    return h('div', { className: 'ma-rod-cel', 'data-ma-rodape': chave, 'data-estado': 'escolher' }, cab, chip('a', 'ESCOLHA UMA'),
+      c.opcoes.map(function (o, i) { return h('label', { key: i, className: 'ma-rod-op' }, h('input', { type: 'radio', name: 'rod-' + chave, checked: sel === o, onChange: function () { p.onEscolher(chave, o); }, 'data-ma': 'rodape-opcao' }), ' ', o); }),
+      h('label', { className: 'ma-rod-op' }, h('input', { type: 'radio', name: 'rod-' + chave, checked: sel == null, onChange: function () { p.onEscolher(chave, null); }, 'data-ma': 'rodape-nenhuma' }), ' Deixar vazio'));
+  }
+  function ModalRodape(p) {
+    // escolhas iniciais: só as opções únicas vêm marcadas; o resto espera por ele
+    var _e = useState(function () { var e = {}; p.plano.fornecedores.forEach(function (f) { f.campos.forEach(function (c) { e[f.fornId + '|' + c.campo] = c.estado === 'unico' ? c.valor : null; }); }); return e; }), escolhas = _e[0], setEscolhas = _e[1];
+    var onEscolher = function (chave, v) { setEscolhas(function (e) { var n = Object.assign({}, e); n[chave] = v; return n; }); };
+    var lista = [];
+    p.plano.fornecedores.forEach(function (f) { f.campos.forEach(function (c) { var v = escolhas[f.fornId + '|' + c.campo]; if (v != null && (c.estado === 'unico' || c.estado === 'escolher')) lista.push({ fornId: f.fornId, campo: c.campo, valor: v }); }); });
+    return h(Janela, { sub: true, dataMa: 'rodape-modal', titulo: 'PREENCHER O RODAPÉ PELO CADASTRO', subtitulo: 'Só CONTATO e CONDIÇÕES DE PAGAMENTO, só onde está vazio', onFechar: p.onFechar,
+      rodape: [h('span', { key: 'm', className: 'ma-ft-msg', 'data-ma': 'rodape-contagem' }, lista.length ? 'Vai preencher ' + plural(lista.length, 'campo') + '. Nada é gravado antes de APLICAR RODAPÉ.' : 'Nada marcado para preencher.'),
+        btn('Cancelar', p.onFechar, { key: 'c', attrs: { 'data-ma': 'rodape-cancelar' } }),
+        btn('APLICAR RODAPÉ', function () { p.onAplicar(lista); }, { key: 'a', cls: 'p', disabled: !lista.length, attrs: { 'data-ma': 'rodape-aplicar' } })] },
+      p.plano.fornecedores.map(function (f) {
+        return h('div', { key: f.fornId, className: 'ma-card', 'data-ma': 'rodape-forn', 'data-forn': f.nome }, h('div', { className: 'ma-card-t' }, h('b', null, f.nome)),
+          h('div', { className: 'ma-rod-grid' }, f.campos.map(function (c) { return h(CelulaRodape, { key: c.campo, fornId: f.fornId, campo: c, escolhas: escolhas, onEscolher: onEscolher }); })));
+      }));
   }
 
   // ═════════════════════════ A JANELA PRINCIPAL ═════════════════════════
@@ -630,6 +682,8 @@
     var _fe = useState(null), feito = _fe[0], setFeito = _fe[1];
     var _cs = useState(false), confSaida = _cs[0], setConfSaida = _cs[1];
     var _fi = useState(null), filaCel = _fi[0], setFilaCel = _fi[1];
+    var _mr = useState(false), modalRodape = _mr[0], setModalRodape = _mr[1];
+    var _rf = useState(null), rodapeFeito = _rf[0], setRodapeFeito = _rf[1];
     var textoLido = useRef(null), excelLido = useRef(null);
     var ordemPdf = useRef(0);
     var cadRef = useRef(cadNomes), cnpjRef = useRef(memCnpj);
@@ -928,6 +982,21 @@
         setPasso(5); setAplicando(false);
       });
     };
+    var rodapeDisponivel = !!(props.cadastrosRodape && typeof props.onAplicarRodape === 'function' && typeof props.onDesfazerRodape === 'function' && typeof M.planoRodape === 'function' && typeof M.aplicarRodape === 'function' && typeof M.desfazerRodape === 'function');
+    var planoRodape = rodapeDisponivel && passo === 5 ? M.planoRodape(props.mapa, props.cadastrosRodape) : null;
+    var aplicarRodape = function (lista) {
+      if (!lista || !lista.length) return;
+      Promise.resolve(props.onBackupAntes ? props.onBackupAntes() : null).catch(function () {}).then(function () {
+        var r = props.onAplicarRodape(lista), g = r.resumo.gravados, pu = r.resumo.pulados.length;
+        setRodapeFeito({ desfazer: r.desfazer, desfeito: false, msg: plural(g, 'campo do rodapé preenchido', 'campos do rodapé preenchidos') + (pu ? '; ' + plural(pu, 'foi pulado porque já tinha texto', 'foram pulados porque já tinham texto') : '') + '. Você pode desfazer enquanto não editar.' });
+        setModalRodape(false);
+      });
+    };
+    var desfazerRodape = function () {
+      if (!rodapeFeito || rodapeFeito.desfeito) return;
+      var r = props.onDesfazerRodape(rodapeFeito.desfazer);
+      setRodapeFeito({ desfazer: rodapeFeito.desfazer, desfeito: true, msg: plural(r.desfeitos, 'campo do rodapé voltou', 'campos do rodapé voltaram') + ' ao que eram' + (r.mantidos ? '; ' + plural(r.mantidos, 'você editou depois e foi mantido como está', 'você editou depois e foram mantidos como estão') : '') + '.' });
+    };
     var desfazerAplicacao = function () {
       if (!feito || feito.desfeito) return;
       var r = props.onDesfazerNoMapa(feito.desfazerMapa);
@@ -980,12 +1049,13 @@
       rodape = [h('span', { key: 'm', className: 'ma-ft-msg' }, nVal || pm.novosItens.length ? 'Antes de gravar, o sistema guarda uma cópia do mapa.' : 'Não há nada para gravar: volte e confira as células.'), btn('Voltar', function () { setPasso(3); }, { key: 'v', attrs: { 'data-ma': 'voltar' } }), btn(aplicando ? 'GRAVANDO…' : 'APLICAR ' + nVal + (nVal === 1 ? ' VALOR' : ' VALORES') + ' NO MAPA', aplicar, { key: 'a', cls: 'ok', disabled: aplicando || (!nVal && !pm.novosItens.length), attrs: { 'data-ma': 'aplicar' } })];
     } else if (passo === 5 && feito) {
       subtitulo = 'Mapa preenchido. Os próximos passos são seus e cada um é opcional.';
-      corpo = h(Pronto, { feito: feito, onDesfazerAplicacao: desfazerAplicacao, onDesfazerEnsino: desfazerEnsino, onFechar: props.onClose, onAlmox: props.onAbrirAlmox, onSemAlmox: function () { setFeito(function (f) { return copia(f, { semAlmox: true }); }); }, onPedido: function () { props.onClose(); props.onCriarPedido(); } });
+      corpo = h(Pronto, { feito: feito, rodape: planoRodape ? { plano: planoRodape, feito: rodapeFeito, onAbrir: function () { setModalRodape(true); }, onDesfazer: desfazerRodape } : null, onDesfazerAplicacao: desfazerAplicacao, onDesfazerEnsino: desfazerEnsino, onFechar: props.onClose, onAlmox: props.onAbrirAlmox, onSemAlmox: function () { setFeito(function (f) { return copia(f, { semAlmox: true }); }); }, onPedido: function () { props.onClose(); props.onCriarPedido(); } });
       rodape = [btn('CONCLUIR E ABRIR O MAPA', props.onClose, { key: 'c', cls: 'p', attrs: { 'data-ma': 'concluir' } })];
     }
 
     // janelas por cima
     var sobre = [];
+    if (modalRodape && planoRodape) sobre.push(h(ModalRodape, { key: 'rod', plano: planoRodape, onFechar: function () { setModalRodape(false); }, onAplicar: aplicarRodape }));
     if (modalForn && pdfPorId[modalForn]) {
       var pf = pdfPorId[modalForn];
       sobre.push(h(ModalFornecedor, { key: 'mf', pdf: pf, cadNomes: cadNomes, onFechar: function () { setModalForn(null); }, onUsar: function (nome, lembrar) { definirFornecedor(pf.id, nome, lembrar); setModalForn(null); }, onIgnorar: function () { updPdf(pf.id, function (x) { return copia(x, { fornecedor: copia(x.fornecedor, { ignorado: true }) }); }); setModalForn(null); }, onCadastrar: function () { if (props.onAbrirCadastros) props.onAbrirCadastros(); } }));
