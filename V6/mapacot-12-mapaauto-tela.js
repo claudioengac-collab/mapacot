@@ -76,6 +76,8 @@
     '.ma-radio.on{border-color:#0f2147;background:#f3f7ff}',
     '.ma-radio i{display:block;font-style:normal;font-size:12px;color:#5b6579;margin-top:2px}',
     '.ma-in{width:100%;min-height:44px;border:1px solid #b6bfd1;border-radius:8px;padding:8px 12px;font-size:15px;font-family:inherit;color:#1b2437;background:#fff}',
+    '.ma-det{width:100%;min-height:64px;border:1px dashed #8d9ab4;border-radius:8px;padding:9px 12px;font-size:15px;line-height:1.4;color:#1b2437;background:#f6f9ff;font-family:inherit;resize:vertical;text-transform:uppercase;box-sizing:border-box;display:block}',
+    '.ma-det:focus{outline:2px solid #0f2147;outline-offset:0;border-style:solid;background:#fff}',
     '.ma-grade-wrap{overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch}',
     '.ma-linha{display:grid;gap:8px;align-items:start;margin-bottom:10px}',
     '.ma-head{position:sticky;top:0;background:#fff;z-index:1;margin-bottom:4px}',
@@ -191,7 +193,7 @@
     return {
       id: 'p' + (++seqId), nome: file.name, arquivo: file, paginas: paginas, nPaginas: paginas.length, leitura: leit,
       fornecedor: { nome: rec.estado === 'reconhecido' ? rec.sugestao : '', estado: rec.estado, sugestao: rec.sugestao, candidatos: rec.candidatos, motivo: rec.motivo, viaCnpj: rec.viaCnpj, ignorado: false, lembrarCnpj: false, escolhido: rec.estado === 'reconhecido' },
-      ov: {}, aceitos: {}, confirmados: {}, contas: {}, ia: null
+      ov: {}, aceitos: {}, confirmados: {}, contas: {}, detalhesUsr: {}, ia: null
     };
   }
   function cnpjFmt(c) { var d = String(c || '').replace(/\D/g, ''); return d.length === 14 ? d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5') : (c || ''); }
@@ -369,6 +371,7 @@
       h('div', { style: { fontWeight: 800, fontSize: 14, overflowWrap: 'anywhere' } }, row.nome || '(insumo ainda não definido)'),
       row.resolvida === false ? chip('a', 'RESOLVER ESTA LINHA') : h('div', { className: 'ma-tx' }, (row.qt || '?') + ' ' + (row.unid || '')),
       row.itemId ? h('div', { className: 'ma-per' }, 'item ' + (row.num != null ? row.num : '') + ' do mapa') : h('div', { className: 'ma-per' }, 'da sua lista · entra como item novo'),
+      !row.itemId && row.detalhe ? h('div', { className: 'ma-tx', 'data-ma': 'detalhe-card', style: { whiteSpace: 'pre-wrap' } }, h('b', null, 'Detalhe: '), row.detalhe) : null,
       !row.itemId ? btn(row.resolvida === false ? 'Resolver esta linha' : 'Trocar insumo', function () { p.onResolverLinha(row.id); }, { cls: 'pq', attrs: { 'data-ma': 'resolver-linha' } }) : null);
   }
 
@@ -453,6 +456,10 @@
     var nota = ok ? CU.notaConta(vm, calc) : null;
     var det = String(l.descricao || '').replace(/\s+/g, ' ').trim().toUpperCase() + (nota ? ' · ' + String(nota).toUpperCase() : '');
     var fila = p.fila;
+    var detUsr = pdf.detalhesUsr ? pdf.detalhesUsr[row.id] : undefined;           // o que ele digitou (como digitou), ou undefined
+    var detValor = detUsr !== undefined ? detUsr : det;                            // o que aparece no campo
+    var detEditavel = typeof MM().normDetalheUsr === 'function';                   // motor de versão antiga (publicação pela metade / cache velho): sem o campo, para não prometer o que o motor não faz
+    var detVazio = detEditavel && detUsr !== undefined && MM().normDetalheUsr(detUsr) === '';
     return h(Janela, { sub: true, dataMa: 'modal-celula', titulo: fornNome + ' × ' + row.nome, subtitulo: 'Sua lista: “' + (row.pop || row.nome) + '”' + (fila ? ' · célula ' + (fila.pos + 1) + ' de ' + fila.total : ''), onFechar: p.onFechar,
       rodape: [
         h('span', { key: 'm', className: 'ma-ft-msg' }, 'Nada é obrigatório: se você não fizer a conta, o valor entra como veio no PDF e a célula continua marcada para conferir.'),
@@ -474,7 +481,13 @@
           h('div', { className: 'ma-tx' }, 'qtd no mapa ' + (row.qt || '—') + ' · unid. no mapa ' + (row.unid || '—')), h('div', { className: 'ma-per' }, row.itemId ? 'vem do item ' + (row.num != null ? row.num : '') + ' do mapa' : 'vem da sua lista'),
           btn('Trocar o insumo', function () { p.onEscolher(pdf.id, row.id); }, { cls: 'pq', attrs: { 'data-ma': 'trocar-insumo' } }))),
       c.vm || vm ? CU.painel({ vm: vm, conta: conta, calc: calc, h: hh, fornNome: fornNome, mostrarSinais: true }) : null,
-      h('div', { className: 'ma-info', 'data-ma': 'como-fica' }, h('b', null, 'Como fica no mapa: '), 'valor R$ ' + MM().fmtPrecoMapa(precoFinal) + (row.unid ? ' por ' + row.unid : '') + '. ', h('span', { style: { overflowWrap: 'anywhere' } }, 'Detalhe do valor: “' + det + '”.')),
+      h('div', { className: 'ma-info', 'data-ma': 'como-fica' }, h('b', null, 'Como fica no mapa: '), 'valor R$ ' + MM().fmtPrecoMapa(precoFinal) + (row.unid ? ' por ' + row.unid : '') + '.', detEditavel ? null : h('span', { style: { overflowWrap: 'anywhere' } }, ' Detalhe do valor: “' + det + '”.')),
+      !detEditavel ? null : h('div', { className: 'ma-sec', 'data-ma': 'sec-detalhe-valor' },
+        h('label', { className: 'ma-sec-t', htmlFor: 'ma-detv' }, 'DETALHE DO VALOR (OPCIONAL)'),
+        h('div', { className: 'ma-nota' }, 'Já vem com o texto que o fornecedor escreveu. Se você mudar, o seu texto vale e o sistema não troca.'),
+        h('textarea', { id: 'ma-detv', className: 'ma-det', rows: 2, value: detValor, placeholder: 'Fabricante, marca, medida...', 'data-ma': 'detalhe-valor', onChange: function (e) { p.onDetalhe(pdf.id, row.id, e.target.value); } }),
+        detVazio ? h('div', { className: 'ma-aviso', 'data-ma': 'detalhe-valor-vazio' }, 'Detalhe vazio: o Detalhe que já está nesta célula do mapa não será mexido.') : null,
+        h('div', { className: 'ma-acoes' }, btn('Voltar ao texto do fornecedor', function () { p.onDetalhe(pdf.id, row.id, null); }, { cls: 'pq', disabled: detUsr === undefined, attrs: { 'data-ma': 'detalhe-voltar' } }))),
       h('div', { className: 'ma-acoes' }, btn('Deixar esta célula vazia', function () { p.onVazia(pdf.id, row.id); }, { cls: 'pq', attrs: { 'data-ma': 'deixar-vazia' } })));
   }
 
@@ -548,12 +561,21 @@
     var secDup = (tem('ja-no-mapa') || tem('repetida')) ? h('div', { className: 'ma-sec', 'data-ma': 'sec-dup' }, h('div', { className: 'ma-sec-t' }, tem('ja-no-mapa') ? 'JÁ ESTÁ NO MAPA' : 'LINHA REPETIDA'),
       tem('ja-no-mapa') && V.jaNoMapa ? h('div', { className: 'ma-tx' }, 'O insumo ', h('b', null, V.jaNoMapa.nome), ' já é o item ' + V.jaNoMapa.num + ' deste mapa. Para não duplicar, use o que já está lá.') : h('div', { className: 'ma-tx' }, 'Este insumo aparece mais de uma vez na sua lista (linha ' + V.repetidoDe + ').'),
       btn(tem('ja-no-mapa') ? 'Usar o item que já está no mapa' : 'Deixar esta linha de fora', function () { ap(A.deixarDeFora); p.onFechar(); }, { cls: 'pq p', attrs: { 'data-ma': 'usar-do-mapa' } })) : null;
+    // Detalhe do insumo (igual ao do robô): vai para o “+ DETALHE” do item novo. Só em linha que pode entrar no mapa.
+    var detTxt = (L.escolha && L.escolha.detalhe) || '';
+    var secDetalhe = (tem('ja-no-mapa') || tem('repetida')) ? null : h('div', { className: 'ma-sec', 'data-ma': 'sec-detalhe' },
+      h('label', { className: 'ma-sec-t', htmlFor: 'ma-det-' + L.id }, 'DETALHE (OPCIONAL)'),
+      h('div', { className: 'ma-nota' }, 'Vai para o “+ DETALHE” deste item no mapa. Use para fabricante, marca, medida.'),
+      h('textarea', { id: 'ma-det-' + L.id, className: 'ma-det', rows: 2, value: detTxt, placeholder: 'Fabricante, marca, medida...', 'data-ma': 'detalhe-linha', onChange: function (e) { var v = e.target.value; ap(function (l) { return A.definirDetalhe(l, v); }); } }),
+      h('div', { style: { display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' } },
+        h('span', { className: 'ma-nota', style: { flex: '1 1 200px' } }, 'Pode deixar vazio. O texto fica em letras maiúsculas.'),
+        btn('Usar o que veio na lista', function () { ap(function (l) { return A.definirDetalhe(l, row.pop); }); }, { cls: 'pq', disabled: !!String(detTxt).trim() || !String(row.pop || '').trim(), attrs: { 'data-ma': 'detalhe-usar-lista', title: String(detTxt).trim() ? 'Apague o campo para usar o texto da lista' : 'Copia o texto original da sua linha para o Detalhe' } })));
     var secLeitura = tem('leitura') && L.incerta ? h('div', { className: 'ma-sec', 'data-ma': 'sec-leitura' }, h('div', { className: 'ma-sec-t' }, 'COMO O SISTEMA DEVE LER?'), L.incerta.opcoes.map(function (i) { var e = hip[i]; return h('button', { type: 'button', key: i, className: 'ma-radio', onClick: function () { ap(function (l) { return A.escolherLeitura(l, i); }); }, 'data-ma': 'opcao-leitura' }, h('span', null, h('b', null, (e.h.qtd ? e.h.qtd + ' ' : '') + (e.h.unid ? e.h.unid + ' ' : '') + (e.h.desc || '')))); })) : null;
     return h(Janela, { sub: true, dataMa: 'modal-linha-lista', titulo: 'RESOLVER UMA LINHA DA SUA LISTA', subtitulo: '“' + String(row.pop || '').trim() + '”', onFechar: p.onFechar,
       rodape: [btn('Deixar esta linha de fora', function () { ap(A.deixarDeFora); p.onFechar(); }, { key: 'f', attrs: { 'data-ma': 'linha-fora' } }), btn(estadoOk ? 'PRONTO' : 'FECHAR', p.onFechar, { key: 'p', cls: 'p', attrs: { 'data-ma': 'fechar-linha' } })] },
       h('div', { className: 'ma-info' }, 'O sistema leu: ', h('b', null, (V.hipotese && V.hipotese.qtd ? V.hipotese.qtd + ' ' : '') + (V.hipotese && V.hipotese.unid ? V.hipotese.unid + ' ' : '') + (V.hipotese && V.hipotese.desc ? V.hipotese.desc : ''))),
       estadoOk ? h('div', { className: 'ma-info', 'data-ma': 'linha-pronta', style: { borderLeftColor: '#8fd19e', background: '#eefaf1', color: '#14612a' } }, 'Linha pronta: ' + (V.qtd && V.qtd.valor) + ' ' + (V.unidade && V.unidade.oficial) + ' · ' + (V.insumo && V.insumo.oficial)) : null,
-      secLeitura, secInsumo, secQtd, secUn, secDup);
+      secLeitura, secInsumo, secQtd, secUn, secDup, secDetalhe);
   }
 
   function ModalCelulaSemLinha(p) {
@@ -572,11 +594,15 @@
       h('div', { className: 'ma-sec', 'data-ma': 'o-que-entra' }, h('div', { className: 'ma-sec-t' }, 'O QUE ENTRA NO MAPA'),
         h('div', { className: 'ma-resumo' }, chip('v', total + (total === 1 ? ' VALOR' : ' VALORES'), { 'data-ma-n': 'valores' }), vz.medida ? chip('r', vz.medida + ' FICAM VAZIOS (MEDIDA DIFERENTE)') : null, vz.naoCotou ? chip('s', vz.naoCotou + ' FICAM VAZIOS (NÃO COTOU)') : null, vz.confirmar ? chip('a', vz.confirmar + ' FICAM VAZIOS (FALTA CONFIRMAR)') : null),
         h('table', { className: 'ma-tab', 'data-ma': 'por-fornecedor' }, h('tbody', null, pl.porFornecedor.map(function (f) { return h('tr', { key: f.pdfId }, h('td', { style: { fontWeight: 700 } }, f.nome), h('td', null, f.n + ' de ' + f.de + ' insumos')); }))),
-        p.novosItens.length ? h('div', { className: 'ma-info', 'data-ma': 'itens-novos' }, h('b', null, plural(p.novosItens.length, 'insumo novo', 'insumos novos') + ' da sua lista entram no mapa: '), p.novosItens.map(function (n) { return n.descricao + ' (' + n.qtd + ' ' + n.unid + ')'; }).join('; ') + '.') : null,
+        p.novosItens.length ? h('div', { className: 'ma-info', 'data-ma': 'itens-novos' }, h('b', null, plural(p.novosItens.length, 'insumo novo', 'insumos novos') + ' da sua lista entram no mapa:'),
+          h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10, marginTop: 8 } }, p.novosItens.map(function (n, i) {
+            return h('div', { key: i, 'data-ma': 'item-novo' }, h('div', { style: { fontWeight: 700, overflowWrap: 'anywhere' } }, n.descricao + ' (' + n.qtd + ' ' + n.unid + ')'),
+              n.detalhe ? h('div', { 'data-ma': 'item-novo-detalhe', style: { overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' } }, h('b', null, 'Detalhe: '), n.detalhe) : h('div', { 'data-ma': 'item-novo-sem-detalhe', style: { color: '#5b6579' } }, 'sem Detalhe'));
+          }))) : null,
         p.substituidas ? h('div', { className: 'ma-aviso', 'data-ma': 'substituidas' }, plural(p.substituidas, 'célula já tinha', 'células já tinham') + (p.substituidas === 1 ? ' outro valor no mapa e vai ser substituída.' : ' outro valor no mapa e vão ser substituídas.') + ' Antes de aplicar o sistema guarda uma cópia do mapa.') : null,
         p.colisoes.length ? h('div', { className: 'ma-aviso', 'data-ma': 'colisoes' }, 'Dois PDFs do mesmo fornecedor cotaram o mesmo insumo: ' + p.colisoes.map(function (c) { return c.forn + ' · ' + c.insumo; }).join('; ') + '. Vale o do PDF que está mais abaixo na lista.') : null,
         p.pendentesLista.length ? h('div', { className: 'ma-aviso', 'data-ma': 'pendentes-lista' }, h('b', null, plural(p.pendentesLista.length, 'linha da sua lista ficou', 'linhas da sua lista ficaram') + ' sem resolver e NÃO entram no mapa: '), p.pendentesLista.map(function (r) { return '“' + r.pop + '”'; }).join('; ') + '. Volte ao passo 3 para resolver.') : null,
-        h('div', { className: 'ma-nota' }, 'Junto com cada preço vai para o Detalhe da célula o texto que o fornecedor escreveu e, onde houve conta, a origem dela. Quantidade e unidade do mapa seguem a sua lista. Fornecedores sem preço ficam em branco, como hoje.')),
+        h('div', { className: 'ma-nota' }, 'Junto com cada preço vai para o Detalhe da célula o texto que o fornecedor escreveu e, onde houve conta, a origem dela (ou o texto que você digitou na célula). O Detalhe que você digitou em cada insumo novo vai para o item. Quantidade e unidade do mapa seguem a sua lista. Fornecedores sem preço ficam em branco, como hoje.')),
       h('div', { className: 'ma-sec', 'data-ma': 'vai-aprender' }, h('div', { className: 'ma-sec-t' }, 'O QUE O SISTEMA VAI APRENDER NESTA RODADA'),
         (pl.aprenderInsumo.length + pl.aprenderConta.length + pl.aprenderCnpj.length) === 0 ? h('div', { className: 'ma-nota' }, 'Nada de novo: o que entra já era conhecido ou não pediu para lembrar.') : null,
         pl.aprenderInsumo.map(function (x, i) { return h('div', { key: 'i' + i, className: 'ma-tx' }, chip('az', 'ESCOLHA'), ' ', x.texto.toUpperCase(), ' (', x.forn, ') → ', h('b', null, x.oficial)); }),
@@ -859,7 +885,7 @@
                     forn = copia(forn, { estado: rec.estado, sugestao: rec.sugestao, candidatos: rec.candidatos, motivo: rec.motivo, viaCnpj: rec.viaCnpj, nome: rec.estado === 'reconhecido' ? rec.sugestao : '', escolhido: rec.estado === 'reconhecido' });
                   }
                 }
-                return copia(x, { fornecedor: forn, leituraGratis: x.leituraGratis || x.leitura, leitura: leit, ia: { custo: custo, versao: lei.versao, volta: !!res.volta }, iaLendo: false, iaErro: '', ov: {}, aceitos: {}, confirmados: {}, contas: {} });
+                return copia(x, { fornecedor: forn, leituraGratis: x.leituraGratis || x.leitura, leitura: leit, ia: { custo: custo, versao: lei.versao, volta: !!res.volta }, iaLendo: false, iaErro: '', ov: {}, aceitos: {}, confirmados: {}, contas: {}, detalhesUsr: {} });
               });
             });
           })
@@ -867,24 +893,27 @@
       };
       rd.readAsDataURL(pdf.arquivo);
     };
-    var voltarGratis = function (id) { updPdf(id, function (x) { return x.leituraGratis ? copia(x, { leitura: x.leituraGratis, leituraGratis: null, ia: null, ov: {}, aceitos: {}, confirmados: {}, contas: {} }) : x; }); };
+    var voltarGratis = function (id) { updPdf(id, function (x) { return x.leituraGratis ? copia(x, { leitura: x.leituraGratis, leituraGratis: null, ia: null, ov: {}, aceitos: {}, confirmados: {}, contas: {}, detalhesUsr: {} }) : x; }); };
 
     // ── ações sobre as células ──
     var setConta = function (pdfId, rowId, conta) { updPdf(pdfId, function (x) { var c = Object.assign({}, x.contas); c[rowId] = conta; return copia(x, { contas: c }); }); };
+    // Detalhe do valor digitado por ele na janela da célula (null = voltar ao texto do fornecedor)
+    var setDetalheUsr = function (pdfId, rowId, txt) { updPdf(pdfId, function (x) { var d = Object.assign({}, x.detalhesUsr); if (txt === null || txt === undefined) delete d[rowId]; else d[rowId] = String(txt); return copia(x, { detalhesUsr: d }); }); };
     var setFlag = function (campo, pdfId, rowId) { updPdf(pdfId, function (x) { var o = Object.assign({}, x[campo]); o[rowId] = true; var patch = {}; patch[campo] = o; return copia(x, patch); }); };
     var usarSugestao = function (pdfId, rowId, sug) { setConta(pdfId, rowId, { op: sug.op, n: String(sug.n), mem: false, certo: false, lembrar: true }); };
     var celulaVazia = function (pdfId, rowId) { updPdf(pdfId, function (x) { var ov = Object.assign({}, x.ov); ov[rowId] = { linhaIdx: null }; return copia(x, { ov: ov }); }); };
     var desfazerVazia = function (pdfId, rowId) { updPdf(pdfId, function (x) { var ov = Object.assign({}, x.ov); delete ov[rowId]; return copia(x, { ov: ov }); }); };
     var usarEscolha = function (pdfId, rowId, esc) {
       updPdf(pdfId, function (x) {
-        var ov = Object.assign({}, x.ov), aceitos = Object.assign({}, x.aceitos), dest = esc.destinoId;
+        var ov = Object.assign({}, x.ov), aceitos = Object.assign({}, x.aceitos), dest = esc.destinoId, detU = Object.assign({}, x.detalhesUsr);
+        delete detU[rowId]; if (dest != null) delete detU[dest]; // trocou a linha do PDF: o texto digitado era da linha antiga
         if (esc.linhaIdx == null || dest == null) { ov[rowId] = { linhaIdx: null }; }
         else {
           Object.keys(ov).forEach(function (rid) { if (rid !== dest && ov[rid] && ov[rid].linhaIdx === esc.linhaIdx) delete ov[rid]; });
           ov[dest] = { linhaIdx: esc.linhaIdx }; delete aceitos[dest];
           if (dest !== rowId) ov[rowId] = { linhaIdx: null };
         }
-        return copia(x, { ov: ov, aceitos: aceitos });
+        return copia(x, { ov: ov, aceitos: aceitos, detalhesUsr: detU });
       });
       setNaoEnsinar(function (prev) { var n = Object.assign({}, prev); if (esc.destinoId) { var k = pdfId + '|' + esc.destinoId; if (esc.lembrar) delete n[k]; else n[k] = true; } return n; });
       setModalEsc(null);
@@ -1063,7 +1092,7 @@
     if (modalCel && pdfPorId[modalCel.pdfId] && rowPorId[modalCel.rowId] && passo === 3) {
       var pc = pdfPorId[modalCel.pdfId], rc = rowPorId[modalCel.rowId], cc = cel(modalCel.pdfId, modalCel.rowId);
       var filaInfo = filaCel && modalCel.pos != null ? { pos: modalCel.pos, total: filaCel.length, itens: filaCel.map(function (it) { var x = cel(it.pdfId, it.rowId); return { estado: x ? x.estado : 's' }; }) } : null;
-      if (cc && cc.linha) sobre.push(h(ModalCelula, { key: 'mc', c: cc, row: rc, pdf: pc, fila: filaInfo, aprendUnidade: props.aprendizadosUnidade, onConta: setConta, onConfirmar: function (pdfId, rowId) { setFlag('confirmados', pdfId, rowId); }, onEscolher: function (pdfId, rowId) { setModalEsc({ pdfId: pdfId, rowId: rowId }); }, onVazia: function (pdfId, rowId) { celulaVazia(pdfId, rowId); if (filaInfo) irPara(modalCel.pos + 1); else fecharCelula(); }, onFechar: fecharCelula, onSalvar: function () { if (filaInfo) irPara(modalCel.pos + 1); else fecharCelula(); }, onAnterior: function () { irPara(modalCel.pos - 1); }, onIrPara: irPara }));
+      if (cc && cc.linha) sobre.push(h(ModalCelula, { key: 'mc', c: cc, row: rc, pdf: pc, fila: filaInfo, aprendUnidade: props.aprendizadosUnidade, onConta: setConta, onDetalhe: setDetalheUsr, onConfirmar: function (pdfId, rowId) { setFlag('confirmados', pdfId, rowId); }, onEscolher: function (pdfId, rowId) { setModalEsc({ pdfId: pdfId, rowId: rowId }); }, onVazia: function (pdfId, rowId) { celulaVazia(pdfId, rowId); if (filaInfo) irPara(modalCel.pos + 1); else fecharCelula(); }, onFechar: fecharCelula, onSalvar: function () { if (filaInfo) irPara(modalCel.pos + 1); else fecharCelula(); }, onAnterior: function () { irPara(modalCel.pos - 1); }, onIrPara: irPara }));
       else sobre.push(h(ModalCelulaSemLinha, { key: 'mcv', row: rc, pdfId: pc.id, fornNome: pc.fornecedor.nome, fila: filaInfo, onFechar: fecharCelula, onSalvar: function () { if (filaInfo) irPara(modalCel.pos + 1); else fecharCelula(); }, onEscolher: function (pdfId, rowId) { setModalEsc({ pdfId: pdfId, rowId: rowId }); } }));
     }
     if (modalEsc && pdfPorId[modalEsc.pdfId] && rowPorId[modalEsc.rowId] && passo === 3) {

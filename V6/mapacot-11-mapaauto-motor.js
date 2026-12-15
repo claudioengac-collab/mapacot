@@ -894,7 +894,12 @@ var MapaAutoMotor = (function () {
       if (conta && conta.certo) c.sub = 'Você disse: está certo como está.';
     }
     if (c.usar && !(c.precoFinal > 0)) { c.usar = false; }
-    c.detalhe = c.usar ? String(l.descricao).replace(/\s+/g, ' ').trim().toUpperCase() + (c.nota ? ' · ' + String(c.nota).toUpperCase() : '') : '';
+    // Detalhe do valor: o texto do fornecedor (+ a origem da conta). Se ele digitou outro texto na janela da célula (pdf.detalhesUsr), vale o dele.
+    c.detalheAuto = String(l.descricao).replace(/\s+/g, ' ').trim().toUpperCase() + (c.nota ? ' · ' + String(c.nota).toUpperCase() : '');
+    var detRaw = pdf.detalhesUsr ? pdf.detalhesUsr[row.id] : undefined;
+    c.detalheEditado = detRaw !== undefined && detRaw !== null && normDetalheUsr(detRaw) !== textoDet(c.detalheAuto);
+    c.detalheUsr = c.detalheEditado ? normDetalheUsr(detRaw) : null;
+    c.detalhe = c.usar ? (c.detalheEditado ? c.detalheUsr : c.detalheAuto) : '';
     return c;
   }
   function medidaTxt(md) {
@@ -931,7 +936,9 @@ var MapaAutoMotor = (function () {
           return;
         }
         cont.n++;
-        plano.valores.push({ rowId: row.id, fornNome: nome, preco: c.precoFinal, valorTxt: fmtPrecoMapa(c.precoFinal), detalhe: c.detalhe, descPdf: c.linha.descricao, nota: c.nota || null, pdfId: pdf.id });
+        var valorPlano = { rowId: row.id, fornNome: nome, preco: c.precoFinal, valorTxt: fmtPrecoMapa(c.precoFinal), detalhe: c.detalhe, descPdf: c.linha.descricao, nota: c.nota || null, pdfId: pdf.id };
+        if (c.detalheEditado) valorPlano.detalheUsr = c.detalheUsr; // texto que ELE digitou: tem prioridade sobre o do fornecedor
+        plano.valores.push(valorPlano);
         // aprendizado de insumo: só o que ele ESCOLHEU/CONFIRMOU e que não é medida diferente
         var confirmouVinculo = (pdf.confirmados && pdf.confirmados[row.id]) || (pdf.ov && pdf.ov[row.id] && pdf.ov[row.id].linhaIdx != null);
         var ensinavel = confirmouVinculo && c.via !== 'ensinado' && !c.medida && !c.aceita && !(S.naoEnsinar && S.naoEnsinar[pdf.id + '|' + row.id]);
@@ -967,8 +974,11 @@ var MapaAutoMotor = (function () {
   // 6. GRAVAÇÃO NO MAPA (funções puras: recebem o mapa e devolvem um mapa novo; nada é alterado no original)
   // ─────────────────────────────────────────────────────────────────
   function textoDet(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toUpperCase(); }
+  // Detalhe digitado por ele: maiúsculas, sem espaço sobrando e sem linha em branco nas pontas; quebras de linha são mantidas. Vazio = sem Detalhe.
+  function normDetalheUsr(s) { return String(s == null ? '' : s).replace(/\r/g, '').split('\n').map(function (x) { return x.replace(/[ \t]+/g, ' ').trim(); }).join('\n').trim().toUpperCase(); }
   function vazioTxt(v) { return v === undefined || v === null || String(v).trim() === ''; }
-  // plano: { novosItens:[{rowId,descricao,qtd,unid,detalhe}], valores:[{rowId,itemId,fornNome,valorTxt,descPdf,nota}], fornecedores:[{nome}] }
+  // plano: { novosItens:[{rowId,descricao,qtd,unid,detalhe}], valores:[{rowId,itemId,fornNome,valorTxt,descPdf,nota,detalheUsr?}], fornecedores:[{nome}] }
+  //   detalheUsr (só quando ele editou o Detalhe do valor na janela da célula): vale no lugar do texto do fornecedor; '' = não mexer no Detalhe da célula.
   // ids:   { itens:[...ids novos], forn:[...ids novos] }  (gerados fora, para o resultado ser sempre o mesmo)
   function aplicarNoMapa(m, plano, ids) {
     ids = ids || {};
@@ -1012,7 +1022,12 @@ var MapaAutoMotor = (function () {
       var txt = textoDet(v.descPdf); if (txt && v.nota) txt = textoDet(txt + ' · ' + v.nota);
       var atual = String(det[key] == null ? '' : det[key]).trim(), gravadoAntes = orc[key] == null ? null : String(orc[key]).trim();
       var escreveuDet = false;
-      if (txt && atual !== txt && !(atual !== '' && gravadoAntes !== atual)) { det[key] = txt; orc[key] = txt; escreveuDet = true; }
+      if (v.detalheUsr !== undefined && v.detalheUsr !== null) {
+        // ELE digitou este texto na janela da célula: vale o dele (mesmo sobre um Detalhe que já estava lá; o desfazer devolve o de antes).
+        // Não é registrado como texto do sistema (detalhesOrc): assim, depois, o sistema não troca o texto dele.
+        var tu = normDetalheUsr(v.detalheUsr);
+        if (tu && atual !== tu) { det[key] = tu; escreveuDet = true; txt = tu; }
+      } else if (txt && atual !== txt && !(atual !== '' && gravadoAntes !== atual)) { det[key] = txt; orc[key] = txt; escreveuDet = true; }
       celulas.push({ key: key, antes: antes, escrito: v.valorTxt, detEscrito: escreveuDet ? txt : null });
     });
     var novo = Object.assign({}, m, { itens: itens, fornecedores: forns, precos: precos, precosBase: base, percentuais: perc, detalhes: det, detalhesOrc: orc });
@@ -1122,7 +1137,7 @@ var MapaAutoMotor = (function () {
     // fornecedor
     reconhecerFornecedor: reconhecerFornecedor, buscarFornecedores: buscarFornecedores, tokensForn: tokensForn, pontuarForn: pontuarForn, chaveCnpj: chaveCnpj,
     // grade e aplicação
-    grade: grade, planoAplicacao: planoAplicacao, revisarAprendidos: revisarAprendidos, aplicarNoMapa: aplicarNoMapa, desfazerNoMapa: desfazerNoMapa, planoRodape: planoRodape, aplicarRodape: aplicarRodape, desfazerRodape: desfazerRodape, CAMPOS_RODAPE: CAMPOS_RODAPE, fmtPrecoMapa: fmtPrecoMapa, fmtMoeda: fmtMoeda,
+    grade: grade, normDetalheUsr: normDetalheUsr, planoAplicacao: planoAplicacao, revisarAprendidos: revisarAprendidos, aplicarNoMapa: aplicarNoMapa, desfazerNoMapa: desfazerNoMapa, planoRodape: planoRodape, aplicarRodape: aplicarRodape, desfazerRodape: desfazerRodape, CAMPOS_RODAPE: CAMPOS_RODAPE, fmtPrecoMapa: fmtPrecoMapa, fmtMoeda: fmtMoeda,
     // casamento
     casarLinhasDoPdf: casarLinhasDoPdf, limparTextoFornecedor: limparTextoFornecedor, medidaDiferente: medidaDiferente, conflitoAprendido: conflitoAprendido, dataCurta: dataCurta, dataDoAprendido: dataDoAprendido, chaveTexto: chaveTexto,
     // leitor
