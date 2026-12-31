@@ -1345,12 +1345,12 @@ window.MV = { state: state, freq: freq, combos: combos, balance: balance, atraso
 var CFG = { v: 2, meta: 500, preco: 6, lote: 20, k: 6, cmp: 100, naoSena: false, seq: true, equil: true, div: false,
   f: { soma: { on: true, min: 120, max: 240 }, gap: { on: true, min: 30, max: 55 }, pares: { on: true, min: 2, max: 4 }, quad: { on: true, min: 3 } } };
 var F_LIM = { soma: [21, 345], gap: [5, 59], pares: [0, 6], quad: [1, 4] };
-var LOTES = [], CONF = null, dl = null, cfgTimer = 0;
+var BOLOES = [], LOTES = [], CONF = null, dl = null, cfgTimer = 0;
 var APOSTAS = { 6: 1, 7: 7, 8: 28, 9: 84 };
 var numAsc = function (a, b) { return a - b; };
 var rnd = function () { if (window.crypto && crypto.getRandomValues) { var a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] / 4294967296; } return Math.random(); };
 Object.assign(state, { q: 20, gview: 'config', gmodo: 'espalhado', prev: null, gmsg: null, busy: false, cfgOpen: false, poolSel: [], gar: 't4m4', fech: null,
-  jq: 0, jedit: false, jopen: {}, jdel: '', jmsg: null, exp: null, bak: null, prob: null, cres: ['', '', '', '', '', ''], cn: '', cmsg: null });
+  jq: 0, jedit: false, jopen: {}, bopen: {}, jdel: '', jmsg: null, exp: null, bak: null, prob: null, cres: ['', '', '', '', '', ''], cn: '', cmsg: null });
 
 function later() { clearTimeout(window.__lt); window.__lt = setTimeout(softRender, 220); }   // espera o toque seguinte antes de redesenhar
 function softRender() { var a = document.activeElement; if (a && a.tagName === 'INPUT' && ['checkbox', 'radio', 'file'].indexOf(a.type) < 0) window.__dirty = true; else render(); }
@@ -1727,6 +1727,40 @@ function probCard(all) {
     '<p class="small">A média de prêmios (linha "esperados") é a mesma para quaisquer jogos distintos do mesmo tamanho. Jogos que se parecem pouco fazem alguma quadra em mais sorteios, e a chance de sena é igual. São contas sobre os sorteios possíveis, não previsões.</p>' +
     '<div class="row"><button type="button" class="btn grow" data-act="prob-calc">Calcular de novo</button></div></section>';
 }
+/* ---------- Bolão: guardado à parte, não entra no custo, na meta nem nos prêmios dos seus jogos ---------- */
+function bolaoLetra(i) { return String.fromCharCode(65 + i); }
+function bolaoSimples(B) { return B.jogos.reduce(function (a, g) { return a + (APOSTAS[g.length] || 1); }, 0); }
+function bolaoCota(B) { return B.cotas > 1 ? 'sua cota: ' + B.minhas + ' de ' + B.cotas : 'aposta sem cotas'; }
+function bolaoLinha(g, i, cls, extra) {
+  return '<div class="jrow" style="flex-wrap:wrap;padding:8px 14px"><span class="id" style="flex:1 0 100%;display:flex;justify-content:space-between;gap:8px"><b style="color:var(--ink);font-size:13px">Jogo ' + bolaoLetra(i) + '</b><span style="font-size:13px;color:var(--ink);text-align:right">' + (extra || '') + '</span></span>' +
+    '<div class="balls">' + g.map(function (v) { return ball(v, cls(v)); }).join('') + '</div></div>';
+}
+function bolaoCard(q) {
+  if (!BOLOES.length) return '';
+  var list = BOLOES.map(function (B) {
+    var idx = B.jogos.map(function (g, i) { return i; }).filter(function (i) { return !q || B.jogos[i].indexOf(q) >= 0; });
+    if (q && !idx.length) return '';
+    var open = q ? true : !!state.bopen[B.id];
+    return '<div class="lote-head" data-bolao="' + esc(B.id) + '"><button type="button" class="info" data-act="btoggle" data-v="' + esc(B.id) + '" aria-expanded="' + open + '" style="border:0;background:transparent;padding:0;text-align:left"><b>' + esc(B.nome) + '</b>' +
+      '<span>' + pl(B.jogos.length, 'jogo', 'jogos') + ' (' + fmtN(bolaoSimples(B)) + ' apostas simples) · ' + bolaoCota(B) + ' · ' + (B.cotas > 1 ? 'cota de ' : 'valor ') + fmtR(B.valor) + '</span></button></div>' +
+      (open ? idx.map(function (i) { return bolaoLinha(B.jogos[i], i, function (v) { return v === q ? 'hit' : 'out'; }); }).join('') : '');
+  }).join('');
+  return '<h2 id="bolao-titulo">Bolão</h2><p class="small">Separado dos seus jogos: não entra no custo nem na contagem acima. Toque no nome para ver os números.</p><section class="card list" aria-label="Bolão">' + (list || '<p class="empty">Nenhum jogo do bolão com essa dezena.</p>') + '</section>';
+}
+function bolaoConferir(res) {
+  if (!BOLOES.length) return '';
+  var s = new Set(res);
+  var list = BOLOES.map(function (B) {
+    var tot = { sena: 0, quina: 0, quadra: 0 }, rows = B.jogos.map(function (g, i) {
+      var p = premiosDe(g, s); tot.sena += p.sena; tot.quina += p.quina; tot.quadra += p.quadra; return { i: i, g: g, p: p, h: p.h };
+    });
+    var ganhou = rows.filter(function (o) { return o.h >= 4; }).sort(function (a, b) { return b.h - a.h || a.i - b.i; });
+    var best = rows.reduce(function (a, o) { return Math.max(a, o.h); }, 0), premio = premioTxt({ p: tot });
+    return '<div class="lote-head" data-bolao="' + esc(B.id) + '"><div class="info"><b>' + esc(B.nome) + '</b><span>' + (premio ? 'Prêmios: ' + premio : 'Sem prêmio') + ' · melhor jogo: ' + pl(best, 'acerto', 'acertos') + ' · ' + bolaoCota(B) + '</span></div></div>' +
+      ganhou.map(function (o) { return bolaoLinha(o.g, o.i, function (v) { return s.has(v) ? 'hit' : 'dim'; }, pl(o.h, 'acerto', 'acertos') + ' · ' + premioTxt(o)); }).join('');
+  }).join('');
+  return '<h2 id="bolao-conf">Bolão</h2><section class="card list" aria-label="Conferência do bolão">' + list + '</section><p class="small">O bolão não entra nos números acima. No bolão com cotas, o prêmio é dividido entre as cotas e você recebe só a sua parte.</p>';
+}
 function viewJogos() {
   if (state.exp) return viewExport();
   var all = allGames(), gs = games(), apost = LOTES.filter(function (L) { return L.apostado; }), nap = apost.reduce(function (a, L) { return a + L.jogos.length; }, 0), dups = dupCount(all), q = state.jq, eqN = totalEq(all);
@@ -1734,7 +1768,7 @@ function viewJogos() {
     '<p class="sub" id="j-sub">' + (eqN === all.length ? fmtN(all.length) + ' de ' + fmtN(CFG.meta) + ' salvos' : fmtN(eqN) + ' de ' + fmtN(CFG.meta) + ' apostas simples em ' + pl(all.length, 'jogo', 'jogos')) + ' · ' + pl(LOTES.length, 'lote', 'lotes') + ' · ' + (dups ? pl(dups, 'repetido', 'repetidos') : 'nenhum repetido') + '</p></header>';
   if (state.jmsg) h += '<div class="note' + (state.jmsg.warn ? ' warn' : '') + '" role="status">' + state.jmsg.html + '</div>';
   if (state.bak) h += '<section class="card"><h2>Restaurar backup</h2><p style="font-size:13px">O arquivo tem ' + pl(state.bak.n, 'jogo', 'jogos') + ' em ' + pl(state.bak.lotes.length, 'lote', 'lotes') + '. Restaurar substitui os ' + pl(all.length, 'jogo atual', 'jogos atuais') + '.</p><div class="row"><button type="button" class="btn primary grow" data-act="bak-ok">Restaurar</button><button type="button" class="btn grow" data-act="bak-no">Cancelar</button></div></section>';
-  if (!all.length && !state.jedit) return h + '<section class="card"><h2>Nenhum jogo salvo ainda</h2><p class="small">Gere um lote na aba Gerador e toque em Salvar em Meus jogos. Os jogos aparecem aqui, iguais no celular e no notebook.</p><div class="row"><button type="button" class="btn" data-act="jedit">Restaurar um backup</button></div></section>';
+  if (!all.length && !state.jedit) return h + '<section class="card"><h2>Nenhum jogo salvo ainda</h2><p class="small">Gere um lote na aba Gerador e toque em Salvar em Meus jogos. Os jogos aparecem aqui, iguais no celular e no notebook.</p><div class="row"><button type="button" class="btn" data-act="jedit">Restaurar um backup</button></div></section>' + bolaoCard(0);
   h += '<div class="tiles"><div class="tile"><span class="small">Custo</span><b id="j-custo">' + fmtR(custoDe(all)) + '</b><span class="small">' + fmtN(all.length) + ' ' + (all.length === 1 ? 'jogo' : 'jogos') + (eqN === all.length ? '' : ' · ' + fmtN(eqN) + ' simples') + '</span></div>' +
     '<div class="tile"><span class="small">Apostados</span><b id="j-apost">' + fmtN(nap) + ' de ' + fmtN(all.length) + '</b><span class="small">' + apost.length + ' de ' + pl(LOTES.length, 'lote', 'lotes') + '</span></div>' +
     '<div class="tile"><span class="small">Cobertura</span><b id="j-cob">' + coverage(all) + ' de 60</b><span class="small">dezenas usadas</span></div></div>' +
@@ -1753,7 +1787,7 @@ function viewJogos() {
         : '<button type="button" class="btn' + (L.apostado ? '' : ' primary') + '" data-act="jmark" data-v="' + L.id + '">' + (L.apostado ? 'Desmarcar' : 'Marcar apostado') + '</button>') + '</div>';
     if (open) list += shown.map(function (x) { return '<div class="jrow"><span class="id">' + x.n + '</span><div class="balls">' + x.g.map(function (v) { return ball(v, v === q ? 'hit' : 'out'); }).join('') + '</div></div>'; }).join('');
   });
-  return h + '<section class="card list" aria-label="Lotes salvos">' + (list || '<p class="empty">Nenhum jogo com essa dezena.</p>') + '</section>' + (q ? '' : '<p class="small">Toque no nome de um lote para ver os jogos dele.</p>');
+  return h + '<section class="card list" aria-label="Lotes salvos">' + (list || '<p class="empty">Nenhum jogo com essa dezena.</p>') + '</section>' + (q ? '' : '<p class="small">Toque no nome de um lote para ver os jogos dele.</p>') + bolaoCard(q);
 }
 function expList() { var e = state.exp; return games().filter(function (x) { return e.scope === 'todos' ? true : e.scope === 'pend' ? !x.L.apostado : x.L.num === e.lote; }); }
 function txtOf(list, sep) { return list.map(function (x) { return x.g.map(f2).join(sep); }).join('\r\n') + '\r\n'; }
@@ -1822,18 +1856,18 @@ function viewConferir() {
     '<span class="flabel">Ou digite as 6 dezenas</span><div class="res-in">' + state.cres.map(function (v, i) { return '<input class="num" data-chg="c' + i + '" id="c-d' + i + '" type="text" inputmode="numeric" aria-label="Dezena ' + (i + 1) + '" value="' + esc(v) + '">'; }).join('') + '</div>' +
     '<div class="row"><button type="button" class="btn grow" data-act="c-typed">Conferir estas dezenas</button></div>';
   h += '</section>';
-  if (!(CONF && CONF.res)) return h + '<p class="small">' + (n ? pl(n, 'jogo salvo pronto', 'jogos salvos prontos') + ' para conferir.' : 'Você ainda não tem jogos salvos para conferir.') + '</p>';
+  if (!(CONF && CONF.res)) return h + '<p class="small">' + (n ? pl(n, 'jogo salvo pronto', 'jogos salvos prontos') + ' para conferir.' : 'Você ainda não tem jogos salvos para conferir.') + '</p>' + (BOLOES.length ? '<p class="small">O bolão também será conferido, em separado.</p>' : '');
   var r = conferir(CONF.res), names = { 4: ' · Quadra', 5: ' · Quina', 6: ' · Sena' }, set = new Set(CONF.res);
   var multi = r.eq !== n;
   h += '<div class="tiles four"><div class="tile' + (r.sena ? ' hot' : '') + '"><b id="c-sena">' + fmtN(r.sena) + '</b><span class="small">Sena</span></div><div class="tile' + (r.quina ? ' hot' : '') + '"><b id="c-quina">' + fmtN(r.quina) + '</b><span class="small">Quina</span></div>' +
     '<div class="tile' + (r.quadra ? ' hot' : '') + '"><b id="c-quadra">' + fmtN(r.quadra) + '</b><span class="small">Quadra</span></div><div class="tile"><b id="c-nada">' + fmtN(r.nada) + '</b><span class="small">Sem prêmio</span></div></div>' +
     (multi ? '<p class="small" id="c-eq">Os números acima contam apostas simples: ' + pl(n, 'jogo', 'jogos') + ' valem ' + fmtN(r.eq) + ' apostas simples.</p>' : '');
-  if (!n) return h + '<p class="small">Você ainda não tem jogos salvos para conferir.</p>';
+  if (!n) return h + '<p class="small">Você ainda não tem jogos salvos para conferir.</p>' + bolaoConferir(CONF.res);
   return h + '<h2>Jogos com mais acertos</h2><section class="card list">' + r.rows.slice(0, 20).map(function (o) {
     var lbl = o.x.g.length === 6 ? pl(o.h, 'acerto', 'acertos') + (names[o.h] || '') : pl(o.h, 'acerto', 'acertos') + (premioTxt(o) ? ' · ' + premioTxt(o) : '');
     return '<div class="jrow" style="flex-wrap:wrap;padding:8px 14px"><span class="id" style="flex:1 0 100%;display:flex;justify-content:space-between;gap:8px"><b style="color:var(--ink);font-size:13px">Jogo ' + o.x.n + ' · lote ' + o.x.L.num + '</b><span style="font-size:13px;color:var(--ink);text-align:right">' + lbl + '</span></span>' +
       '<div class="balls">' + o.x.g.map(function (v) { return ball(v, set.has(v) ? 'hit' : 'dim'); }).join('') + '</div></div>';
-  }).join('') + '</section><p class="small">' + pl(n, 'jogo conferido', 'jogos conferidos') + (multi ? ' (' + pl(r.eq, 'aposta simples', 'apostas simples') + ')' : '') + '.' + (multi ? ' Um jogo com mais de 6 dezenas vale várias apostas simples, e cada uma que acerta 4, 5 ou 6 dezenas conta como um prêmio, como na Caixa. Os valores em reais não são calculados.' : '') + '</p>';
+  }).join('') + '</section><p class="small">' + pl(n, 'jogo conferido', 'jogos conferidos') + (multi ? ' (' + pl(r.eq, 'aposta simples', 'apostas simples') + ')' : '') + '.' + (multi ? ' Um jogo com mais de 6 dezenas vale várias apostas simples, e cada uma que acerta 4, 5 ou 6 dezenas conta como um prêmio, como na Caixa. Os valores em reais não são calculados.' : '') + '</p>' + bolaoConferir(CONF.res);
 }
 function setConf(c) { CONF = c; state.cmsg = null; if (db) (c ? db.doc('conf/virada').set(c) : db.doc('conf/virada').delete()).catch(function () {}); }
 
@@ -1908,6 +1942,7 @@ ACTS['prob-calc'] = function () {
 };
 ACTS.jedit = function () { state.jedit = !state.jedit; state.jdel = ''; state.jmsg = null; };
 ACTS.jtoggle = function (v) { state.jopen[v] = !state.jopen[v]; };
+ACTS.btoggle = function (v) { state.bopen[v] = !state.bopen[v]; };
 function loteById(id) { for (var i = 0; i < LOTES.length; i++) if (LOTES[i].id === id) return LOTES[i]; return null; }
 ACTS.jmark = function (v) { var L = loteById(v); if (L) patchLote(L, { apostado: L.apostado ? '' : todayStr() }).catch(function () { state.jmsg = { warn: true, html: 'Não consegui gravar a marcação. Tente de novo.' }; render(); }); };
 ACTS.jdel = function (v) { state.jdel = v; };
@@ -2019,10 +2054,14 @@ HOOKS.push(function () {
     LOTES = snap.docs.map(function (d) { var b = d.data() || {}; return { id: d.id, num: b.num, criadoEm: b.criadoEm, modo: b.modo, jogos: b.jogos, apostado: b.apostado || '' }; }).filter(function (L) { return Array.isArray(L.jogos) && L.jogos.every(validGame); });
     sortLotes(); softRender();
   }, function () {});
+  db.collection('boloes').onSnapshot(function (snap) {
+    BOLOES = snap.docs.map(function (d) { var b = d.data() || {}; return { id: d.id, nome: String(b.nome || 'Bolão'), cotas: +b.cotas || 1, minhas: +b.minhas || 1, valor: +b.valor || 0, jogos: b.jogos }; }).filter(function (B) { return Array.isArray(B.jogos) && B.jogos.every(validGame); }).sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
+    softRender();
+  }, function () {});
   db.doc('conf/virada').onSnapshot(function (snap) { CONF = snap.exists ? snap.data() : null; softRender(); }, function () {});
 });
 
-Object.assign(window.MV, { cfg: function () { return CFG; }, lotes: function () { return LOTES; }, conf: function () { return CONF; }, games: games, generate: generate, badPattern: badPattern, passF: passF, passEach: passEach, metrics: metrics,
+Object.assign(window.MV, { cfg: function () { return CFG; }, lotes: function () { return LOTES; }, boloes: function () { return BOLOES; }, conf: function () { return CONF; }, games: games, generate: generate, badPattern: badPattern, passF: passF, passEach: passEach, metrics: metrics,
   jaSaiu: jaSaiu, fechar: fechar, conferir: conferir, retro: retro, lastN: lastN, txtOf: txtOf, validGame: validGame, setRng: function (f) { rnd = f; sobraCache.key = ''; }, GAR: GAR,
   premiosDe: premiosDe, verificarGarantia: verificarGarantia, relatorioFech: relatorioFech, probExata: probExata, probIni: probIni, probStep: probStep, probFim: probFim, paresIguais: paresIguais, eqKeys: eqKeys, simplesDe: simplesDe, totalEq: totalEq, dupCount: dupCount, trincas: trincas, gstat: gstat });
 
